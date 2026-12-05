@@ -17,6 +17,19 @@ Set another interval with Go duration syntax:
 service_interval: 30m
 ```
 
+The service creates its initial named-pipe endpoint before reporting that it is
+running. If the listener subsequently fails, the service logs the error and
+stops through its normal shutdown path. Startup and periodic convergence
+failures are logged with the trigger and failure stage. Repository request
+diagnostics use the HTTP status or error type without copying request URLs into
+these warnings.
+
+An unexpected error during a targeted action completes its tracked operation
+and releases the managed execution lock. A failed post-action observation
+does not override an installer failure already reported by managed execution.
+A failed background refresh retains the previous catalog snapshot and can be
+retried. Icon resolution failures affect only the corresponding image.
+
 ## Official installation
 
 The versioned `gorilla-<version>.msix` release artifact installs App Catalog and registers the automatic Gorilla service.
@@ -77,16 +90,3 @@ managed uninstalls in other manifests are unchanged. This automatic migration
 prevents an old UI removal request from repeatedly uninstalling software. If the
 service-owned manifest cannot be read, parsed, or rewritten, startup stops with
 the manifest path, reason for the migration, and underlying filesystem/YAML error.
-
-The service creates its initial named-pipe endpoint before reporting that it is
-running. If the listener subsequently fails, the service logs the error and
-stops through its normal shutdown path. Startup and periodic convergence
-failures are logged with the trigger and failure stage. Repository request
-diagnostics use the HTTP status or error type without copying request URLs into
-these warnings.
-
-An unexpected error during a targeted action completes its tracked operation
-and releases the managed execution lock. A failed post-action observation
-does not override an installer failure already reported by managed execution.
-A failed background refresh retains the previous catalog snapshot and can be
-retried. Icon resolution failures affect only the corresponding image.

@@ -88,3 +88,10 @@ and replace files in the directory. If Windows denies the replacement or the
 metadata cannot be retained, the service leaves the previous manifest in place
 and reports the failure. If the local manifest is a symbolic link, its target
 must exist before the service can update it.
+
+Atomic replacement supports inherited discretionary access lists and protected
+custom lists. If an existing manifest has a custom discretionary access list
+while inheritance remains enabled, the service fails the update and retains the
+old file because Windows can merge inherited entries while replacing that list.
+An administrator must either protect that custom list from inheritance or
+restore the directory's inherited permissions before retrying.

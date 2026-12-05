@@ -183,3 +183,71 @@ func TestServiceLocalManifestReplacementFailureKeepsPreviousFile(t *testing.T) {
 		t.Fatalf("expected only the previous manifest after failure, got %v, error = %v", entries, err)
 	}
 }
+
+func TestServiceLocalManifestReplacementRejectsDifferentUnprotectedDACL(t *testing.T) {
+	cfg := config.Configuration{AppDataPath: t.TempDir()}
+	if err := addServiceManagedInstalls(cfg, []string{"Keep"}); err != nil {
+		t.Fatal(err)
+	}
+	path, err := windowsNativeFilePath(serviceLocalManifestPath(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor, err := windows.SecurityDescriptorFromString(
+		"D:(A;;FA;;;" + identity.User.Sid.String() + ")(A;;FR;;;BU)",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dacl, _, err := descriptor.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(
+		path,
+		windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.UNPROTECTED_DACL_SECURITY_INFORMATION,
+		nil,
+		nil,
+		dacl,
+		nil,
+	); err != nil {
+		t.Fatal(err)
+	}
+	before, err := readManifestProtection(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.protected {
+		t.Fatal("test requires inheritance to remain enabled")
+	}
+
+	err = addServiceManagedInstalls(cfg, []string{"New"})
+	if err == nil || !strings.Contains(err.Error(), "custom unprotected manifest DACL") {
+		t.Fatalf("expected fail-closed DACL error, got %v", err)
+	}
+	after, readErr := os.ReadFile(path)
+	if readErr != nil || !bytes.Equal(after, previous) {
+		t.Fatalf("previous manifest changed: got %q, want %q, error = %v", after, previous, readErr)
+	}
+	afterProtection, readErr := readManifestProtection(path)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	same, compareErr := before.matches(afterProtection)
+	if compareErr != nil || !same {
+		t.Fatalf("previous manifest security changed: same=%t error=%v", same, compareErr)
+	}
+	entries, readErr := os.ReadDir(cfg.AppDataPath)
+	if readErr != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(path) {
+		t.Fatalf("expected only the previous manifest after failure, got %v, error = %v", entries, readErr)
+	}
+}

@@ -77,3 +77,9 @@ managed uninstalls in other manifests are unchanged. This automatic migration
 prevents an old UI removal request from repeatedly uninstalling software. If the
 service-owned manifest cannot be read, parsed, or rewritten, startup stops with
 the manifest path, reason for the migration, and underlying filesystem/YAML error.
+
+The service writes and flushes a replacement file before installing it at the
+local manifest path. An interruption while writing the replacement leaves the
+previous manifest available.
+On Windows, the service retains the existing manifest's discretionary access
+list when replacing it.

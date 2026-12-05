@@ -362,8 +362,54 @@ func saveServiceLocalManifest(cfg config.Configuration, entry manifest.Item) err
 	if err != nil {
 		return fmt.Errorf("unable to encode service local manifest: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0644); err != nil {
+	if err := replaceServiceLocalManifest(path, data); err != nil {
 		return fmt.Errorf("unable to write service local manifest %s: %w", path, err)
 	}
+	return nil
+}
+
+func replaceServiceLocalManifest(path string, data []byte) error {
+	// Follow an existing manifest symlink as a direct write would.
+	existing, err := os.Lstat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect existing manifest: %w", err)
+	}
+	if err == nil && existing.Mode()&os.ModeSymlink != 0 {
+		path, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			return fmt.Errorf("resolve existing manifest: %w", err)
+		}
+	}
+
+	candidate, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+"-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create manifest candidate: %w", err)
+	}
+	replaced := false
+	defer func() {
+		_ = candidate.Close()
+		if !replaced {
+			_ = os.Remove(candidate.Name())
+		}
+	}()
+
+	if existing != nil {
+		if err := preserveManifestPermissions(candidate, path); err != nil {
+			return fmt.Errorf("preserve manifest permissions: %w", err)
+		}
+	}
+	if _, err := candidate.Write(data); err != nil {
+		return fmt.Errorf("write manifest candidate: %w", err)
+	}
+	if err := candidate.Sync(); err != nil {
+		return fmt.Errorf("flush manifest candidate: %w", err)
+	}
+	if err := candidate.Close(); err != nil {
+		return fmt.Errorf("close manifest candidate: %w", err)
+	}
+	if err := replaceFile(candidate.Name(), path); err != nil {
+		return fmt.Errorf("replace manifest candidate: %w", err)
+	}
+	replaced = true
 	return nil
 }

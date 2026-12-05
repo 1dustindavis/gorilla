@@ -116,7 +116,7 @@ func TestAdminReportsCommittedResultWhenLockCannotBeRemoved(t *testing.T) {
 			}
 			if action == "build" {
 				result, err := BuildCatalogs(repo)
-				if !catalogBuildWasCommitted(err) || result.Catalogs != 1 {
+				if !catalogBuildWasCommitted(err) || !strings.Contains(err.Error(), "catalogs were published") || result.Catalogs != 1 {
 					t.Fatalf("BuildCatalogs() result = %#v, err = %v, want committed build", result, err)
 				}
 			} else {
@@ -135,6 +135,33 @@ func TestAdminReportsCommittedResultWhenLockCannotBeRemoved(t *testing.T) {
 				t.Fatalf("published catalog App version = %q, want 1.0", got)
 			}
 		})
+	}
+}
+
+func TestBuildReportsUnpublishedCatalogStagingCleanupFailure(t *testing.T) {
+	repo := t.TempDir()
+	writePackageInfo(t, repo, "app.yaml", "item_name: App\ncatalog: base\nversion: 1.0\n")
+	if _, err := BuildCatalogs(repo); err != nil {
+		t.Fatal(err)
+	}
+	writePackageInfo(t, repo, "app.yaml", "item_name: App\ncatalog: base\nversion: 2.0\n")
+	writeFile, removeAll := adminWriteFile, adminRemoveAll
+	t.Cleanup(func() { adminWriteFile, adminRemoveAll = writeFile, removeAll })
+	writeFailure := errors.New("simulated failed catalog write")
+	cleanupFailure := errors.New("simulated failed staging cleanup")
+	adminWriteFile = func(string, []byte, os.FileMode) error { return writeFailure }
+	var stagingPath string
+	adminRemoveAll = func(path string) error {
+		stagingPath = path
+		return cleanupFailure
+	}
+	_, err := BuildCatalogs(repo)
+	if !errors.Is(err, writeFailure) || !errors.Is(err, cleanupFailure) || stagingPath == "" || !strings.Contains(err.Error(), stagingPath) {
+		t.Fatalf("BuildCatalogs() error = %v, want both failures and staging path %q", err, stagingPath)
+	}
+	assertPathExists(t, stagingPath)
+	if got := readCatalog(t, repo, "base")["App"].Version; got != "1.0" {
+		t.Fatalf("published catalog App version = %q, want 1.0", got)
 	}
 }
 

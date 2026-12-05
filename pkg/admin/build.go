@@ -48,7 +48,7 @@ func BuildCatalogs(repoPath string) (result BuildResult, err error) {
 	defer func() {
 		if unlockErr := unlock(); unlockErr != nil {
 			if err == nil {
-				err = &catalogBuildError{err: unlockErr, committed: true}
+				err = &catalogBuildError{err: fmt.Errorf("catalogs were published, but lock finalization failed: %w", unlockErr), committed: true}
 				return
 			}
 			err = errors.Join(err, unlockErr)
@@ -109,13 +109,20 @@ func buildCatalogs(repoPath string) (BuildResult, error) {
 	return result, nil
 }
 
-func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string][]byte) error {
+func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string][]byte) (err error) {
 	catalogsPath := filepath.Join(repoPath, "catalogs")
 	tempPath, err := adminMkdirTemp(repoPath, catalogBuildPrefix+"*")
 	if err != nil {
 		return fmt.Errorf("create temporary catalogs directory: %w", err)
 	}
-	defer adminRemoveAll(tempPath)
+	defer func() {
+		if tempPath == "" {
+			return
+		}
+		if cleanupErr := adminRemoveAll(tempPath); cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("remove staged catalog directory at %s: %w", tempPath, cleanupErr))
+		}
+	}()
 
 	for _, catalogName := range catalogNames {
 		catalogPath, err := catalogOutputPath(tempPath, catalogName)
@@ -146,6 +153,7 @@ func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string]
 		}
 		return fmt.Errorf("activate generated catalogs: %w", err)
 	}
+	tempPath = ""
 
 	if hadExisting {
 		if err := adminRemoveAll(backupPath); err != nil {

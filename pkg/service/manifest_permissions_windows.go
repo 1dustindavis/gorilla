@@ -70,7 +70,18 @@ func preserveManifestPermissions(candidate *os.File, path string) error {
 		return err
 	}
 	if !same {
-		return errors.New("staged manifest security differs from the existing manifest")
+		expected, expectedErr := previous.accessLists()
+		actual, actualErr := staged.accessLists()
+		return fmt.Errorf(
+			"staged manifest security differs from the existing manifest: ownerEqual=%t protected=%t/%t accessLists=%q/%q encodeErrors=%v/%v",
+			previous.owner.Equals(staged.owner),
+			previous.protected,
+			staged.protected,
+			expected,
+			actual,
+			expectedErr,
+			actualErr,
+		)
 	}
 	return nil
 }

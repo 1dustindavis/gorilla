@@ -83,6 +83,17 @@ Before deleting anything permanently, Gorilla moves the cleanup candidates into 
 
 `--apply` is the only option that removes files. Cleanup does not prompt for confirmation, change manifests, create Git commits, or delete unrelated repository files.
 
+## Concurrent operations and recovery
+
+Catalog builds and cleanup applies take turns using a repository-local `.gorilla-admin.lock` directory. A cleanup apply recalculates its preview while holding the lock and aborts if the plan has changed. Run a fresh preview before retrying. Finish edits, syncs, and other writes to the repository before using either command. The lock coordinates Gorilla admin commands that see the same filesystem, and other tools can still write while it is held.
+
+If the process stops abruptly or rollback fails, the repository may retain a lock, a `.gorilla-cleanup-*` staging directory, or a `.catalogs-build-*` directory. Gorilla stops when it finds these paths and preserves them for recovery.
+
+1. Verify that every Gorilla admin process using the repository has stopped. Pause other repository writers and copy the leftover directories to a safe location before making changes.
+2. If `catalogs/` is missing, a `.catalogs-build-*-previous` directory may hold the last published catalogs. A `.catalogs-build-*` directory without the `-previous` suffix holds generated output that may be incomplete.
+3. Match `.gorilla-cleanup-*` entries to their original repository-relative paths under `packages-info/`, `packages/`, and `icons/`. If the cleanup never published new catalogs, restore the original files without overwriting newer files. If you can verify that the new catalogs and surviving repository files are complete, the staged files may be leftovers from committed cleanup. When the state is ambiguous or staging is incomplete, recover the repository from a known-good backup or revision.
+4. Once you have verified the recovered repository, move the remaining staging paths out of the repository and remove the empty `.gorilla-admin.lock` directory if present. Run `gorilla admin build`, then review a fresh cleanup preview before applying any cleanup.
+
 ## Admin binaries for macOS and Linux
 
 Gorilla releases include repository-admin binaries for macOS and Linux. Download the appropriate `gorilla-admin-<version>-<os>-<arch>` file from [GitHub Releases](https://github.com/1dustindavis/gorilla/releases).

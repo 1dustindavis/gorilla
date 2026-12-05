@@ -40,7 +40,20 @@ func catalogBuildWasCommitted(err error) bool {
 
 // BuildCatalogs validates all package-info records, selects the newest version
 // of each catalog item, then replaces generated catalogs.
-func BuildCatalogs(repoPath string) (BuildResult, error) {
+func BuildCatalogs(repoPath string) (result BuildResult, err error) {
+	unlock, err := lockRepository(repoPath)
+	if err != nil {
+		return BuildResult{}, err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	if err := checkRepositoryAdminState(repoPath, true); err != nil {
+		return BuildResult{}, err
+	}
+	return buildCatalogs(repoPath)
+}
+
+// buildCatalogs runs while its caller holds the repository administration lock.
+func buildCatalogs(repoPath string) (BuildResult, error) {
 	records, err := loadPackageInfo(repoPath)
 	if err != nil {
 		return BuildResult{}, err
@@ -90,7 +103,7 @@ func BuildCatalogs(repoPath string) (BuildResult, error) {
 
 func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string][]byte) error {
 	catalogsPath := filepath.Join(repoPath, "catalogs")
-	tempPath, err := adminMkdirTemp(repoPath, ".catalogs-build-*")
+	tempPath, err := adminMkdirTemp(repoPath, catalogBuildPrefix+"*")
 	if err != nil {
 		return fmt.Errorf("create temporary catalogs directory: %w", err)
 	}
@@ -120,7 +133,7 @@ func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string]
 	if err := adminRename(tempPath, catalogsPath); err != nil {
 		if hadExisting {
 			if restoreErr := adminRename(backupPath, catalogsPath); restoreErr != nil {
-				return fmt.Errorf("activate generated catalogs: %w; restore previous catalogs: %v", err, restoreErr)
+				return fmt.Errorf("activate generated catalogs: %w; restore previous catalogs from %s: %v", err, backupPath, restoreErr)
 			}
 		}
 		return fmt.Errorf("activate generated catalogs: %w", err)
@@ -129,7 +142,7 @@ func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string]
 	if hadExisting {
 		if err := adminRemoveAll(backupPath); err != nil {
 			return &catalogBuildError{
-				err:       fmt.Errorf("remove previous catalogs backup: %w", err),
+				err:       fmt.Errorf("remove previous catalogs backup at %s: %w", backupPath, err),
 				committed: true,
 			}
 		}

@@ -15,7 +15,6 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/download"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
-	"github.com/1dustindavis/gorilla/pkg/report"
 	"github.com/1dustindavis/gorilla/pkg/status"
 )
 
@@ -265,9 +264,6 @@ func installItemResultWithRunner(item catalog.Item, itemURL, cachePath string, r
 		gorillalog.Info(item.DisplayName, item.Version, "Installation SUCCESSFUL")
 	}
 
-	// Add the item to InstalledItems in GorillaReport
-	report.InstalledItems = append(report.InstalledItems, item)
-
 	return installerOut, errOut
 }
 
@@ -306,7 +302,6 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 		} else {
 			gorillalog.Info(item.DisplayName, item.Version, "Uninstallation SUCCESSFUL")
 		}
-		report.UninstalledItems = append(report.UninstalledItems, item)
 		return uninstallerOut, errOut
 	}
 
@@ -388,9 +383,6 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 	} else {
 		gorillalog.Info(item.DisplayName, item.Version, "Uninstallation SUCCESSFUL")
 	}
-
-	// Add the item to InstalledItems in GorillaReport
-	report.UninstalledItems = append(report.UninstalledItems, item)
 
 	return uninstallerOut, errOut
 }
@@ -503,7 +495,6 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 	if installerType == "install" || installerType == "update" {
 		// Check if checkonly mode is enabled
 		if checkOnly {
-			report.InstalledItems = append(report.InstalledItems, item)
 			gorillalog.Info("[CHECK ONLY] Skipping actions for", item.DisplayName)
 			// Check only mode doesn't perform any action, return
 			return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeSucceeded, Message: "Check only enabled"}
@@ -547,7 +538,6 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 		}
 	} else if installerType == "uninstall" {
 		if checkOnly {
-			report.InstalledItems = append(report.InstalledItems, item)
 			gorillalog.Info("[CHECK ONLY] Skipping actions for", item.DisplayName)
 			// Check only mode doesn't perform any action, return
 			return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeSucceeded, Message: "Check only enabled"}

@@ -78,43 +78,13 @@ func firstItem(itemName string, catalogsMap map[int]map[string]catalog.Item) (ca
 	return item, ok
 }
 
-// Manifests iterates though the first manifest and any included manifests
-func Manifests(manifests []manifest.Item, catalogsMap map[int]map[string]catalog.Item) (installs, uninstalls, updates []string) {
-	// Compile all of the installs, uninstalls, and updates into arrays
-	for _, manifestItem := range manifests {
-		// Installs
-		for _, item := range manifestItem.Installs {
-			// Check for the first valid item from our catalogs
-			// Continue to the next item in the loop if we get an error
-			if _, ok := firstItem(item, catalogsMap); !ok {
-				continue
-			}
-
-			// If we didnt error, append the item to our installs list
-			installs = append(installs, item)
-		}
-		// Uninstalls
-		for _, item := range manifestItem.Uninstalls {
-			// Check for the first valid item from our catalogs
-			// Continue to the next item in the loop if we get an error
-			if _, ok := firstItem(item, catalogsMap); !ok {
-				continue
-			}
-
-			// If we didnt error, append the item to our uninstalls list
-			uninstalls = append(uninstalls, item)
-		}
-		// Updates
-		for _, item := range manifestItem.Updates {
-			// Check for the first valid item from our catalogs
-			// Continue to the next item in the loop if we get an error
-			if _, ok := firstItem(item, catalogsMap); !ok {
-				continue
-			}
-
-			// If we didnt error, append the item to our updates list
-			updates = append(updates, item)
-		}
+// Manifests collects work from the full effective manifest set. Resolution is
+// left to execution so missing and unusable items have an explicit result.
+func Manifests(manifests []manifest.Item) (installs, uninstalls, updates []string) {
+	for _, item := range manifests {
+		installs = append(installs, item.Installs...)
+		uninstalls = append(uninstalls, item.Uninstalls...)
+		updates = append(updates, item.Updates...)
 	}
 	return
 }
@@ -125,6 +95,7 @@ func Manifests(manifests []manifest.Item, catalogsMap map[int]map[string]catalog
 type ItemResult struct {
 	ItemName string
 	Result   installer.Result
+	Item     *catalog.Item
 }
 
 var installerInstallResult = installer.InstallResult
@@ -178,7 +149,7 @@ func InstallResults(installs []string, catalogsMap map[int]map[string]catalog.It
 		if result.Action == "" {
 			result.Action = "install"
 		}
-		results = append(results, ItemResult{ItemName: itemName, Result: result})
+		results = append(results, ItemResult{ItemName: itemName, Result: result, Item: &item})
 		completed[itemName] = result
 		state[itemName] = visitDone
 		return result
@@ -237,7 +208,7 @@ func actionResults(items []string, action string, catalogsMap map[int]map[string
 		if result.Action == "" {
 			result.Action = action
 		}
-		results = append(results, ItemResult{ItemName: itemName, Result: result})
+		results = append(results, ItemResult{ItemName: itemName, Result: result, Item: &item})
 	}
 	return results
 }

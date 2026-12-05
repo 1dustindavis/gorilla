@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
@@ -87,28 +88,41 @@ func managedRun(cfg config.Configuration) (managedrun.RunResult, error) {
 	if err := prepareManagedEnvironment(cfg, true); err != nil {
 		return managedrun.RunResult{}, err
 	}
+	runReport := report.Start(cfg.Manifest, cfg.Catalogs, cfg.CheckOnly)
 	if !cfg.CheckOnly {
-		report.Start()
-		defer report.End(cfg.AppDataPath)
+		defer saveManagedReport(runReport, cfg.AppDataPath)
 	}
 	ctx, err := prepareManagedExecution(cfg)
 	if err != nil {
+		runReport.RunErrorCode = "repository_preparation_failed"
 		return managedrun.RunResult{}, err
 	}
 	gorillalog.Info("Processing manifest...")
-	installs, uninstalls, updates := processManifestsFunc(ctx.Manifests, ctx.Catalogs)
+	installs, uninstalls, updates := processManifestsFunc(ctx.Manifests)
 	gorillalog.Info("Processing managed installs...")
 	installResults := processInstallResultsFunc(installs, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
+	for i := range installResults {
+		entry := &installResults[i]
+		// A directly requested item can also be reached as a dependency.
+		// Classify it as a catalog error in the full managed run's results.
+		if entry.Result.ErrorCode == "invalid_dependency" && slices.Contains(installs, entry.ItemName) {
+			entry.Result.ErrorCode = "invalid_catalog_item"
+		}
+	}
+	runReport.Record(installResults)
 	logManagedResultFailures("install", installResults)
 	gorillalog.Info("Processing managed uninstalls...")
 	uninstallResults := processUninstallResultsFunc(uninstalls, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
+	runReport.Record(uninstallResults)
 	logManagedResultFailures("uninstall", uninstallResults)
 	gorillalog.Info("Processing managed updates...")
 	updateResults := processUpdateResultsFunc(updates, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
+	runReport.Record(updateResults)
 	logManagedResultFailures("update", updateResults)
-	gorillalog.Info("Saving GorillaReport.json...")
 	if ctx.Config.CheckOnly {
-		report.Print()
+		if err := runReport.Print(os.Stdout); err != nil {
+			gorillalog.Warn("Unable to print Gorilla report:", err)
+		}
 	}
 	gorillalog.Info("Cleaning up the cache...")
 	processCleanUpFunc(ctx.Config.CachePath)
@@ -126,12 +140,13 @@ func managedItemRun(cfg config.Configuration, requestedItem, requestedAction str
 	if err := prepareManagedEnvironment(cfg, true); err != nil {
 		return managedrun.ItemRunResult{}, err
 	}
+	runReport := report.Start(cfg.Manifest, cfg.Catalogs, cfg.CheckOnly)
 	if !cfg.CheckOnly {
-		report.Start()
-		defer report.End(cfg.AppDataPath)
+		defer saveManagedReport(runReport, cfg.AppDataPath)
 	}
 	ctx, err := prepareManagedExecution(cfg)
 	if err != nil {
+		runReport.RunErrorCode = "repository_preparation_failed"
 		return managedrun.ItemRunResult{}, err
 	}
 	defer func() {
@@ -144,21 +159,32 @@ func managedItemRun(cfg config.Configuration, requestedItem, requestedAction str
 	case "InstallItem":
 		gorillalog.Info("Processing targeted managed install:", requestedItem)
 		results := processInstallResultsFunc([]string{requestedItem}, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
+		runReport.Record(results)
 		logManagedResultFailures("install", results)
 		if result, ok := findManagedItemResult(results, requestedItem); ok {
 			return managedrun.ItemRunResult{ExecutionPrepared: ctx, Execution: result}, nil
 		}
+		runReport.RunErrorCode = "targeted_result_missing"
 		return managedrun.ItemRunResult{}, fmt.Errorf("targeted InstallItem returned no result for %q", requestedItem)
 	case "RemoveItem":
 		gorillalog.Info("Processing targeted managed uninstall:", requestedItem)
 		results := processUninstallResultsFunc([]string{requestedItem}, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
+		runReport.Record(results)
 		logManagedResultFailures("uninstall", results)
 		if result, ok := findManagedItemResult(results, requestedItem); ok {
 			return managedrun.ItemRunResult{ExecutionPrepared: ctx, Execution: result}, nil
 		}
+		runReport.RunErrorCode = "targeted_result_missing"
 		return managedrun.ItemRunResult{}, fmt.Errorf("targeted RemoveItem returned no result for %q", requestedItem)
 	}
 	return managedrun.ItemRunResult{}, fmt.Errorf("unsupported targeted managed item action %q", requestedAction)
+}
+
+func saveManagedReport(runReport *report.Report, appDataPath string) {
+	gorillalog.Info("Saving GorillaReport.json...")
+	if err := runReport.Save(appDataPath); err != nil {
+		gorillalog.Warn("Unable to save Gorilla report:", err)
+	}
 }
 
 // logManagedResultFailures makes result-aware failures observable in ordinary

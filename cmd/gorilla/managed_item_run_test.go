@@ -83,7 +83,7 @@ func TestManagedItemRunInstallUsesRequestedRootOnly(t *testing.T) {
 		t.Fatal("targeted install must not execute updates")
 		return nil
 	}
-	processManifestsFunc = func([]manifest.Item, map[int]map[string]catalog.Item) ([]string, []string, []string) {
+	processManifestsFunc = func([]manifest.Item) ([]string, []string, []string) {
 		t.Fatal("targeted execution must not derive its work set from process.Manifests")
 		return nil, nil, nil
 	}
@@ -201,7 +201,7 @@ func TestManagedRunRemainsFullConvergence(t *testing.T) {
 	withManagedExecutionHooks(t)
 	cfg := targetedTestConfig(t)
 
-	processManifestsFunc = func([]manifest.Item, map[int]map[string]catalog.Item) ([]string, []string, []string) {
+	processManifestsFunc = func([]manifest.Item) ([]string, []string, []string) {
 		return []string{"AppA", "AppB"}, []string{"AppC"}, []string{"AppD"}
 	}
 
@@ -251,11 +251,9 @@ func TestManagedRunReturnsExactPreparedExecutionState(t *testing.T) {
 	}
 
 	var executionManifests []manifest.Item
-	var manifestCatalogs map[int]map[string]catalog.Item
 	var installCatalogs map[int]map[string]catalog.Item
-	processManifestsFunc = func(gotManifests []manifest.Item, gotCatalogs map[int]map[string]catalog.Item) ([]string, []string, []string) {
+	processManifestsFunc = func(gotManifests []manifest.Item) ([]string, []string, []string) {
 		executionManifests = gotManifests
-		manifestCatalogs = gotCatalogs
 		return []string{"AppB"}, nil, nil
 	}
 	processInstallResultsFunc = func(_ []string, gotCatalogs map[int]map[string]catalog.Item, _, _ string, _ bool) []process.ItemResult {
@@ -279,7 +277,7 @@ func TestManagedRunReturnsExactPreparedExecutionState(t *testing.T) {
 	if !reflect.DeepEqual(result.Prepared.Manifests, manifests) || !reflect.DeepEqual(executionManifests, result.Prepared.Manifests) {
 		t.Fatalf("returned manifests differ from execution input")
 	}
-	if !reflect.DeepEqual(result.Prepared.Catalogs, catalogs) || !reflect.DeepEqual(manifestCatalogs, result.Prepared.Catalogs) {
+	if !reflect.DeepEqual(result.Prepared.Catalogs, catalogs) {
 		t.Fatalf("returned catalogs differ from manifest processing input")
 	}
 	if !reflect.DeepEqual(installCatalogs, result.Prepared.Catalogs) {

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
-	"github.com/1dustindavis/gorilla/pkg/report"
 )
 
 func TestGetNupkgIDsWithRunner(t *testing.T) {
@@ -63,8 +62,6 @@ func TestResolveNupkgIDWithRunnerPropagatesLookupError(t *testing.T) {
 }
 
 func TestInstallItemWithRunnerBuildsMSICommandWithoutExecutingInstaller(t *testing.T) {
-	originalInstalledItems := report.InstalledItems
-	t.Cleanup(func() { report.InstalledItems = originalInstalledItems })
 
 	item := catalog.Item{
 		DisplayName: "MSI Test",
@@ -99,8 +96,6 @@ func TestInstallItemWithRunnerBuildsMSICommandWithoutExecutingInstaller(t *testi
 }
 
 func TestUninstallItemWithRunnerBuildsMSIXCommandWithoutExecutingPowerShell(t *testing.T) {
-	originalUninstalledItems := report.UninstalledItems
-	t.Cleanup(func() { report.UninstalledItems = originalUninstalledItems })
 
 	item := catalog.Item{
 		DisplayName: "MSIX Test",

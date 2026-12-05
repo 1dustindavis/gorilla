@@ -81,7 +81,6 @@ var (
 		},
 	}}
 
-	testInstalls   = []string{"Chocolatey", "GoogleChrome", "TestInstall1", "TestInstall2"}
 	testUninstalls = []string{"AdobeFlash", "TestUninstall1", "TestUninstall2"}
 	testUpdates    = []string{"Chef Client", "CanonDrivers", "TestUpdate1", "TestUpdate2"}
 
@@ -105,9 +104,10 @@ func TestManifests(t *testing.T) {
 		},
 	}
 
-	actualInstalls, actualUninstalls, actualUpdates := Manifests(testManifests, testCatalogs)
-	if !reflect.DeepEqual(testInstalls, actualInstalls) {
-		t.Fatalf("manifest installs: got %#v, want %#v", actualInstalls, testInstalls)
+	actualInstalls, actualUninstalls, actualUpdates := Manifests(testManifests)
+	wantInstalls := []string{"Chocolatey", "GoogleChrome", "TestInstall1", "TestInstall2", "MissingInstallerType", "MissingInstallerLocation"}
+	if !reflect.DeepEqual(wantInstalls, actualInstalls) {
+		t.Fatalf("manifest installs: got %#v, want %#v", actualInstalls, wantInstalls)
 	}
 	if !reflect.DeepEqual(testUninstalls, actualUninstalls) {
 		t.Fatalf("manifest uninstalls: got %#v, want %#v", actualUninstalls, testUninstalls)

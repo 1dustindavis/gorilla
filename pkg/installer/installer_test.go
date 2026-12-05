@@ -14,7 +14,6 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
-	"github.com/1dustindavis/gorilla/pkg/report"
 )
 
 // A lot of ideas taken from https://npf.io/2015/06/testing-exec-command/
@@ -23,7 +22,6 @@ var (
 	// store original data to restore after each test
 	origExec            = execCommand
 	origCheckStatus     = statusCheckStatus
-	origReportInstalled = report.InstalledItems
 	origInstallItemFunc = installItemFunc
 	origRunCommand      = runCommand
 
@@ -635,32 +633,6 @@ func TestUpdateStatusFalse(t *testing.T) {
 	expectedOutput := "Item not needed"
 	if have, want := actualOutput, expectedOutput; have != want {
 		t.Errorf("\n-----\nhave\n%s\nwant\n%s\n-----", have, want)
-	}
-
-}
-
-// TestInstallReport verifies that an installed item is added to the report
-func TestInstallReport(t *testing.T) {
-	// Override execCommand with our fake version
-	execCommand = fakeExecCommand
-	// Override the report.InstalledItems to be empty
-	report.InstalledItems = []interface{}{}
-	defer func() {
-		execCommand = origExec
-		report.InstalledItems = origReportInstalled
-	}()
-
-	// Run the installer
-	installItem(msiItem, "https://example.com", "testdata/")
-
-	// Check the result
-	expectedReport := []interface{}{msiItem}
-
-	// Compare the result with our expectations
-	structsMatch := reflect.DeepEqual(expectedReport, report.InstalledItems)
-
-	if !structsMatch {
-		t.Errorf("\nExpected: %#v\nReceived: %#v", expectedReport, report.InstalledItems)
 	}
 
 }

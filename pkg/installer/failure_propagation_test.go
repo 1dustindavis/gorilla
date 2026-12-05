@@ -8,7 +8,6 @@ import (
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/download"
-	"github.com/1dustindavis/gorilla/pkg/report"
 )
 
 func failingCommandRunner(runnerErr error) commandRunner {
@@ -38,19 +37,12 @@ func TestInstallerCommandErrorsPropagateForAllTypes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			origInstalledItems := report.InstalledItems
-			defer func() { report.InstalledItems = origInstalledItems }()
-			report.InstalledItems = nil
-
 			output, err := installItemResultWithRunner(tt.item, tt.url, "testdata/", failingCommandRunner(runnerErr))
 			if !errors.Is(err, runnerErr) {
 				t.Fatalf("expected runner error, got %v", err)
 			}
 			if output != "runner output" {
 				t.Fatalf("expected runner output, got %q", output)
-			}
-			if len(report.InstalledItems) != 1 {
-				t.Fatalf("expected failed installation attempt in report, got %d items", len(report.InstalledItems))
 			}
 		})
 	}
@@ -74,19 +66,12 @@ func TestUninstallerCommandErrorsPropagateForAllTypes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			origUninstalledItems := report.UninstalledItems
-			defer func() { report.UninstalledItems = origUninstalledItems }()
-			report.UninstalledItems = nil
-
 			output, err := uninstallItemResultWithRunner(tt.item, tt.url, "testdata/", failingCommandRunner(runnerErr))
 			if !errors.Is(err, runnerErr) {
 				t.Fatalf("expected runner error, got %v", err)
 			}
 			if output != "runner output" {
 				t.Fatalf("expected runner output, got %q", output)
-			}
-			if len(report.UninstalledItems) != 1 {
-				t.Fatalf("expected failed uninstallation attempt in report, got %d items", len(report.UninstalledItems))
 			}
 		})
 	}
@@ -97,24 +82,12 @@ func TestNupkgLookupErrorsPropagateBeforeActionAttempt(t *testing.T) {
 	lookupErr := errors.New("deliberate nupkg lookup failure")
 	runner := func(string, []string) (string, error) { return "", lookupErr }
 
-	origInstalledItems := report.InstalledItems
-	origUninstalledItems := report.UninstalledItems
-	defer func() {
-		report.InstalledItems = origInstalledItems
-		report.UninstalledItems = origUninstalledItems
-	}()
-	report.InstalledItems = nil
-	report.UninstalledItems = nil
-
 	installOutput, err := installItemResultWithRunner(nupkgItem, "https://example.com/chef-client/chef-client-14.3.37-1-x64.nupkg", "testdata/", runner)
 	if !errors.Is(err, lookupErr) {
 		t.Fatalf("expected install lookup error, got %v", err)
 	}
 	if !strings.Contains(installOutput, "Unable to determine nupkg id") {
 		t.Fatalf("expected nupkg lookup failure output, got %q", installOutput)
-	}
-	if len(report.InstalledItems) != 0 {
-		t.Fatalf("expected no install attempt in report, got %d items", len(report.InstalledItems))
 	}
 
 	uninstallOutput, err := uninstallItemResultWithRunner(nupkgItem, "https://example.com/chef-client/chef-client-14.3.37-1-x64uninst.nupkg", "testdata/", runner)
@@ -124,9 +97,6 @@ func TestNupkgLookupErrorsPropagateBeforeActionAttempt(t *testing.T) {
 	if !strings.Contains(uninstallOutput, "Unable to determine nupkg id") {
 		t.Fatalf("expected nupkg lookup failure output, got %q", uninstallOutput)
 	}
-	if len(report.UninstalledItems) != 0 {
-		t.Fatalf("expected no uninstall attempt in report, got %d items", len(report.UninstalledItems))
-	}
 }
 
 func TestInstallReturnsInstallerCommandError(t *testing.T) {
@@ -134,13 +104,11 @@ func TestInstallReturnsInstallerCommandError(t *testing.T) {
 	origRunner := runCommand
 	origInstall := installItemFunc
 	origExecCommand := execCommand
-	origInstalledItems := report.InstalledItems
 	defer func() {
 		statusCheckStatus = origStatus
 		runCommand = origRunner
 		installItemFunc = origInstall
 		execCommand = origExecCommand
-		report.InstalledItems = origInstalledItems
 	}()
 
 	download.SetConfig(downloadCfg)
@@ -148,7 +116,6 @@ func TestInstallReturnsInstallerCommandError(t *testing.T) {
 	runnerErr := errors.New("deliberate installer failure")
 	runCommand = func(string, []string) (string, error) { return "runner output", runnerErr }
 	installItemFunc = installItemResult
-	report.InstalledItems = nil
 
 	postInstallRan := false
 	execCommand = func(command string, args ...string) *exec.Cmd {
@@ -168,21 +135,16 @@ func TestInstallReturnsInstallerCommandError(t *testing.T) {
 	if postInstallRan {
 		t.Fatal("post-install script ran after installer command failure")
 	}
-	if len(report.InstalledItems) != 1 {
-		t.Fatalf("expected failed installation attempt in report, got %d items", len(report.InstalledItems))
-	}
 }
 
 func TestInstallReturnsUninstallerCommandError(t *testing.T) {
 	origStatus := statusCheckStatus
 	origRunner := runCommand
 	origUninstall := uninstallItemFunc
-	origUninstalledItems := report.UninstalledItems
 	defer func() {
 		statusCheckStatus = origStatus
 		runCommand = origRunner
 		uninstallItemFunc = origUninstall
-		report.UninstalledItems = origUninstalledItems
 	}()
 
 	download.SetConfig(downloadCfg)
@@ -190,7 +152,6 @@ func TestInstallReturnsUninstallerCommandError(t *testing.T) {
 	runnerErr := errors.New("deliberate uninstaller failure")
 	runCommand = func(string, []string) (string, error) { return "runner output", runnerErr }
 	uninstallItemFunc = uninstallItemResult
-	report.UninstalledItems = nil
 
 	item := msiItem
 	item.DisplayName = "Uninstaller Failure"
@@ -200,7 +161,30 @@ func TestInstallReturnsUninstallerCommandError(t *testing.T) {
 	if got != want {
 		t.Fatalf("expected %q, got %q", want, got)
 	}
-	if len(report.UninstalledItems) != 1 {
-		t.Fatalf("expected failed uninstallation attempt in report, got %d items", len(report.UninstalledItems))
+}
+
+func TestCheckOnlyDoesNotRunInstallers(t *testing.T) {
+	originalStatus := statusCheckStatus
+	originalInstall := installItemFunc
+	originalUninstall := uninstallItemFunc
+	t.Cleanup(func() {
+		statusCheckStatus = originalStatus
+		installItemFunc = originalInstall
+		uninstallItemFunc = originalUninstall
+	})
+
+	statusCheckStatus = func(catalog.Item, string, string) (bool, error) { return true, nil }
+	failIfRun := func(catalog.Item, string, string) (string, error) {
+		t.Fatal("check-only mode executed an installer or uninstaller")
+		return "", nil
+	}
+	installItemFunc = failIfRun
+	uninstallItemFunc = failIfRun
+
+	for _, action := range []string{"install", "uninstall", "update"} {
+		result := InstallResult(msiItem, action, "", "", true)
+		if result.Action != action || result.Outcome != OutcomeSucceeded || result.Message != "Check only enabled" || result.ErrorCode != "" {
+			t.Errorf("check-only %s returned %+v", action, result)
+		}
 	}
 }

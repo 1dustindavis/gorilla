@@ -55,54 +55,64 @@ func (sr *serviceRunner) catalogRefreshWorker(ctx context.Context) {
 		case <-sr.catalogSignal:
 		}
 
-		sr.catalogRefreshMu.Lock()
-		requestedAt := sr.catalogRefresh.RequestedAtUTC
-		if sr.catalogRefresh.Status != catalogRefreshQueued {
-			sr.catalogRefreshMu.Unlock()
-			continue
-		}
-		sr.catalogRefreshMu.Unlock()
-
-		sr.execMutex.Lock()
-		if snapshot, ok := sr.currentCatalogSnapshot(); ok && !snapshot.GeneratedAtUTC.Before(requestedAt) {
-			sr.catalogRefreshMu.Lock()
-			sr.catalogRefresh.Status = catalogRefreshIdle
-			sr.catalogRefresh.CompletedAtUTC = time.Now().UTC()
-			sr.catalogRefresh.LastError = ""
-			sr.catalogRefreshMu.Unlock()
-			sr.execMutex.Unlock()
-			gorillalog.Debug("catalog refresh satisfied by managed-run publication")
-			continue
-		}
-
-		sr.catalogRefreshMu.Lock()
-		sr.catalogRefresh.Status = catalogRefreshRunning
-		sr.catalogRefreshMu.Unlock()
-
-		details, err := getOptionalItemDetails(sr.cfg)
-		if err == nil {
-			err = sr.publishCatalogSnapshot(details, sr.cfg, catalogSnapshotBackgroundRefresh)
-			// Persistence failure does not make the refresh projection invalid. The
-			// in-memory snapshot was already published and remains useful.
-			if err != nil {
-				gorillalog.Warn("catalog snapshot persistence failed after background refresh:", err)
-				err = nil
-			}
-		}
-		sr.execMutex.Unlock()
-
-		sr.catalogRefreshMu.Lock()
-		sr.catalogRefresh.CompletedAtUTC = time.Now().UTC()
-		if err != nil {
-			sr.catalogRefresh.Status = catalogRefreshFailed
-			sr.catalogRefresh.LastError = err.Error()
-			gorillalog.Warn("catalog projection failed:", "trigger=", catalogSnapshotBackgroundRefresh, "error=", err)
-		} else {
-			sr.catalogRefresh.Status = catalogRefreshIdle
-			sr.catalogRefresh.LastError = ""
-		}
-		sr.catalogRefreshMu.Unlock()
+		sr.refreshCatalog(ctx)
 	}
+}
+
+func (sr *serviceRunner) refreshCatalog(ctx context.Context) {
+	sr.execMutex.Lock()
+	defer sr.execMutex.Unlock()
+
+	sr.catalogRefreshMu.Lock()
+	if ctx.Err() != nil || sr.catalogRefresh.Status != catalogRefreshQueued {
+		sr.catalogRefreshMu.Unlock()
+		return
+	}
+	requestedAt := sr.catalogRefresh.RequestedAtUTC
+	sr.catalogRefresh.Status = catalogRefreshRunning
+	sr.catalogRefreshMu.Unlock()
+
+	err := sr.regenerateCatalogSnapshot(requestedAt)
+	if err != nil {
+		gorillalog.Warn("catalog projection failed:", "trigger=", catalogSnapshotBackgroundRefresh, "error=", err)
+	}
+
+	sr.catalogRefreshMu.Lock()
+	defer sr.catalogRefreshMu.Unlock()
+	sr.catalogRefresh.CompletedAtUTC = time.Now().UTC()
+	if err != nil {
+		sr.catalogRefresh.Status = catalogRefreshFailed
+		sr.catalogRefresh.LastError = err.Error()
+	} else {
+		sr.catalogRefresh.Status = catalogRefreshIdle
+		sr.catalogRefresh.LastError = ""
+	}
+}
+
+func (sr *serviceRunner) regenerateCatalogSnapshot(requestedAt time.Time) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = logServicePanic("App Catalog refresh")
+		}
+	}()
+
+	if snapshot, ok := sr.currentCatalogSnapshot(); ok && !snapshot.GeneratedAtUTC.Before(requestedAt) {
+		gorillalog.Debug("catalog refresh satisfied by managed-run publication")
+		return nil
+	}
+
+	details, err := getOptionalItemDetails(sr.cfg)
+	if err != nil {
+		return err
+	}
+	if err := sr.publishCatalogSnapshot(details, sr.cfg, catalogSnapshotBackgroundRefresh); err != nil {
+		// A usable in-memory publication still satisfies the request even if
+		// its persistence failed. A failure before publication remains visible.
+		if snapshot, ok := sr.currentCatalogSnapshot(); !ok || snapshot.GeneratedAtUTC.Before(requestedAt) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (sr *serviceRunner) noteCatalogPublication(generatedAt time.Time) {

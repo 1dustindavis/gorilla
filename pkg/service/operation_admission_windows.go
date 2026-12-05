@@ -4,7 +4,6 @@ package service
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
@@ -62,6 +61,22 @@ func (sr *serviceRunner) executeCommandWithAdmission(cmd Command) (CommandRespon
 	return resp, nil
 }
 
+type serviceManagedRunError struct {
+	stage string
+	err   error
+}
+
+func (e *serviceManagedRunError) Error() string {
+	if e.stage == "reconciliation" {
+		return "reconcile App Catalog install selections: " + e.err.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *serviceManagedRunError) Unwrap() error {
+	return e.err
+}
+
 func (sr *serviceRunner) executeManagedRunCommand(cmd Command) (CommandResponse, error) {
 	runCfg := sr.cfg
 	persistent := cmd.RunConfig == nil
@@ -69,11 +84,11 @@ func (sr *serviceRunner) executeManagedRunCommand(cmd Command) (CommandResponse,
 		runCfg = *cmd.RunConfig
 	}
 	if err := reconcileServiceManagedInstalls(runCfg); err != nil {
-		return CommandResponse{}, fmt.Errorf("reconcile App Catalog install selections: %w", err)
+		return CommandResponse{}, &serviceManagedRunError{stage: "reconciliation", err: err}
 	}
 	result, err := sr.managedRun(runCfg)
 	if err != nil {
-		return CommandResponse{Status: "ok"}, err
+		return CommandResponse{Status: "ok"}, &serviceManagedRunError{stage: "execution", err: err}
 	}
 	if !persistent {
 		// An operation-scoped full run may include transient policy. Targeted

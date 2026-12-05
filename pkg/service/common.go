@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/1dustindavis/gorilla/pkg/appcatalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
+	"github.com/1dustindavis/gorilla/pkg/download"
+	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	"github.com/1dustindavis/gorilla/pkg/managedrun"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 	"go.yaml.in/yaml/v4"
@@ -287,6 +290,8 @@ func reconcileServiceManagedInstalls(cfg config.Configuration) error {
 	if err != nil || len(selection.Installs) == 0 {
 		return err
 	}
+	// Reconciliation can be the first repository access after service startup.
+	download.SetConfig(cfg)
 	manifests, _, err := manifestGet(cfg)
 	if err != nil {
 		return fmt.Errorf("retrieve manifests: %w", err)
@@ -366,4 +371,12 @@ func saveServiceLocalManifest(cfg config.Configuration, entry manifest.Item) err
 		return fmt.Errorf("unable to write service local manifest %s: %w", path, err)
 	}
 	return nil
+}
+
+// logServicePanic is called from a deferred recovery boundary. Avoid exposing
+// the panic value, which may contain repository URLs or credentials.
+func logServicePanic(operation string) error {
+	err := fmt.Errorf("internal service panic during %s", operation)
+	gorillalog.Warn(err, "\n"+string(debug.Stack()))
+	return err
 }

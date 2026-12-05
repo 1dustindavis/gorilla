@@ -16,12 +16,13 @@ import (
 
 func TestManagedRunReportsUnresolvedItemsWithoutChangingExitStatus(t *testing.T) {
 	withManagedExecutionHooks(t)
-	t.Cleanup(gorillalog.Close)
 	cfg := config.Configuration{
 		Manifest:    "baseline",
 		CachePath:   t.TempDir(),
 		AppDataPath: t.TempDir(),
 	}
+	// Release the log file before TempDir cleanup removes it on Windows.
+	t.Cleanup(gorillalog.Close)
 
 	manifestGetFunc = func(config.Configuration) ([]manifest.Item, []string, error) {
 		return []manifest.Item{

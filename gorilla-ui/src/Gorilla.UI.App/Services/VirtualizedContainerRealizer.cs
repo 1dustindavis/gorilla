@@ -44,15 +44,16 @@ internal static class VirtualizedContainerRealizer
                 return afterScroll;
             }
 
-            var completed = await Task.WhenAny(realized.Task, Task.Delay(timeout));
-            if (completed == realized.Task)
+            try
             {
-                return await realized.Task;
+                return await realized.Task.WaitAsync(timeout);
             }
-
-            // A final framework query handles a container that became available at
-            // the timeout boundary without delivering another callback to this page.
-            return list.ContainerFromItem(item) as SelectorItem;
+            catch (TimeoutException)
+            {
+                // A final framework query handles a container that became available
+                // at the timeout boundary without delivering another callback to this page.
+                return list.ContainerFromItem(item) as SelectorItem;
+            }
         }
         finally
         {

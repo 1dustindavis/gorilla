@@ -45,7 +45,15 @@ func BuildCatalogs(repoPath string) (result BuildResult, err error) {
 	if err != nil {
 		return BuildResult{}, err
 	}
-	defer func() { err = errors.Join(err, unlock()) }()
+	defer func() {
+		if unlockErr := unlock(); unlockErr != nil {
+			if err == nil {
+				err = &catalogBuildError{err: unlockErr, committed: true}
+				return
+			}
+			err = errors.Join(err, unlockErr)
+		}
+	}()
 	if err := checkRepositoryAdminState(repoPath, true); err != nil {
 		return BuildResult{}, err
 	}

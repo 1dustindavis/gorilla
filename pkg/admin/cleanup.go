@@ -73,10 +73,7 @@ type CleanupAssetReference struct {
 }
 
 func PlanCleanup(repoPath string, options CleanupOptions) (CleanupPlan, error) {
-	repoPath, err := filepath.Abs(repoPath)
-	if err != nil {
-		return CleanupPlan{}, fmt.Errorf("resolve repository path: %w", err)
-	}
+	repoPath = filepath.Clean(repoPath)
 	if err := checkRepositoryAdminState(repoPath, false); err != nil {
 		return CleanupPlan{}, err
 	}

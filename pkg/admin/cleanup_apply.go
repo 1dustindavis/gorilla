@@ -66,7 +66,14 @@ func ApplyCleanup(plan CleanupPlan) (result CleanupResult, err error) {
 	if err != nil {
 		return CleanupResult{}, err
 	}
-	defer func() { err = errors.Join(err, unlock()) }()
+	defer func() {
+		if unlockErr := unlock(); unlockErr != nil {
+			if err == nil && result.PackageInfoRemoved+result.AssetsRemoved > 0 {
+				unlockErr = fmt.Errorf("cleanup was applied: %w", unlockErr)
+			}
+			err = errors.Join(err, unlockErr)
+		}
+	}()
 	if err := checkRepositoryAdminState(repoPath, true); err != nil {
 		return CleanupResult{}, err
 	}

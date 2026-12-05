@@ -98,6 +98,46 @@ func TestBuildAndCleanupPreserveInterruptedRepositoryState(t *testing.T) {
 	}
 }
 
+func TestAdminReportsCommittedResultWhenLockCannotBeRemoved(t *testing.T) {
+	for _, action := range []string{"build", "cleanup"} {
+		t.Run(action, func(t *testing.T) {
+			repo := t.TempDir()
+			writeRepositoryManifest(t, repo, "main.yaml", "managed_installs: [App]\n")
+			writePackageInfo(t, repo, "app.yaml", "item_name: App\ncatalog: base\nversion: 1.0\n")
+			orphan := writeRepositoryAsset(t, repo, "packages/orphan.bin", "orphan")
+			unexpected := filepath.Join(repo, repositoryAdminLock, "unexpected")
+			writeFile := adminWriteFile
+			t.Cleanup(func() { adminWriteFile = writeFile })
+			adminWriteFile = func(path string, data []byte, mode os.FileMode) error {
+				if err := writeFile(unexpected, []byte("preserve"), 0600); err != nil {
+					return err
+				}
+				return writeFile(path, data, mode)
+			}
+			if action == "build" {
+				result, err := BuildCatalogs(repo)
+				if !catalogBuildWasCommitted(err) || result.Catalogs != 1 {
+					t.Fatalf("BuildCatalogs() result = %#v, err = %v, want committed build", result, err)
+				}
+			} else {
+				plan, err := PlanCleanup(repo, CleanupOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, err := ApplyCleanup(plan)
+				if err == nil || !strings.Contains(err.Error(), "cleanup was applied") || result.AssetsRemoved != 1 {
+					t.Fatalf("ApplyCleanup() result = %#v, err = %v, want committed cleanup", result, err)
+				}
+				assertPathMissing(t, orphan)
+			}
+			assertPathExists(t, unexpected)
+			if got := readCatalog(t, repo, "base")["App"].Version; got != "1.0" {
+				t.Fatalf("published catalog App version = %q, want 1.0", got)
+			}
+		})
+	}
+}
+
 func TestApplyCleanupRejectsPlanWhenManifestMakesCandidateLive(t *testing.T) {
 	repo := t.TempDir()
 	writeRepositoryManifest(t, repo, "main.yaml", "managed_installs: [App]\n")
@@ -113,6 +153,22 @@ func TestApplyCleanupRejectsPlanWhenManifestMakesCandidateLive(t *testing.T) {
 	}
 	assertPathExists(t, newlyUsed)
 	assertPathMissing(t, filepath.Join(repo, repositoryAdminLock))
+}
+
+func TestCleanupWithRelativeRepositoryPath(t *testing.T) {
+	repo := t.TempDir()
+	t.Chdir(repo)
+	writeRepositoryManifest(t, repo, "main.yaml", "managed_installs: [App]\n")
+	writePackageInfo(t, repo, "app.yaml", "item_name: App\ncatalog: base\nversion: 1.0\n")
+	orphan := writeRepositoryAsset(t, repo, "packages/orphan.bin", "orphan")
+	plan, err := PlanCleanup(".", CleanupOptions{})
+	if err != nil || plan.RepoPath != "." {
+		t.Fatalf("PlanCleanup() repository = %q, err = %v, want relative repository path", plan.RepoPath, err)
+	}
+	if result, err := ApplyCleanup(plan); err != nil || result.AssetsRemoved != 1 {
+		t.Fatalf("ApplyCleanup() result = %#v, err = %v, want committed cleanup", result, err)
+	}
+	assertPathMissing(t, orphan)
 }
 
 func TestApplyCleanupRejectsPlanWhenAssetGainsReference(t *testing.T) {

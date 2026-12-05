@@ -368,7 +368,7 @@ func saveServiceLocalManifest(cfg config.Configuration, entry manifest.Item) err
 	return nil
 }
 
-func replaceServiceLocalManifest(path string, data []byte) error {
+func replaceServiceLocalManifest(path string, data []byte) (err error) {
 	// Follow an existing manifest symlink as a direct write would.
 	existing, err := os.Lstat(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -381,7 +381,7 @@ func replaceServiceLocalManifest(path string, data []byte) error {
 		}
 	}
 
-	candidate, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+"-*.tmp")
+	candidate, err := os.CreateTemp(filepath.Dir(path), "service-manifest-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create manifest candidate: %w", err)
 	}
@@ -389,7 +389,9 @@ func replaceServiceLocalManifest(path string, data []byte) error {
 	defer func() {
 		_ = candidate.Close()
 		if !replaced {
-			_ = os.Remove(candidate.Name())
+			if cleanupErr := os.Remove(candidate.Name()); cleanupErr != nil && !errors.Is(cleanupErr, os.ErrNotExist) {
+				err = errors.Join(err, fmt.Errorf("remove manifest candidate %s: %w", candidate.Name(), cleanupErr))
+			}
 		}
 	}()
 

@@ -81,5 +81,10 @@ the manifest path, reason for the migration, and underlying filesystem/YAML erro
 The service writes and flushes a replacement file before installing it at the
 local manifest path. An interruption while writing the replacement leaves the
 previous manifest available.
-On Windows, the service retains the existing manifest's discretionary access
-list when replacing it.
+On Windows, the service preserves the existing manifest's owner, discretionary
+access list, and explicit integrity label. The service account needs access to
+read the existing security metadata, set metadata where it differs, and create
+and replace files in the directory. If Windows denies the replacement or the
+metadata cannot be retained, the service leaves the previous manifest in place
+and reports the failure. If the local manifest is a symbolic link, its target
+must exist before the service can update it.

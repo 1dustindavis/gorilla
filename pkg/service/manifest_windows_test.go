@@ -4,6 +4,7 @@ package service
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,14 +15,18 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func TestServiceLocalManifestReplacementPreservesDACL(t *testing.T) {
+func TestServiceLocalManifestReplacementPreservesWindowsAccess(t *testing.T) {
 	for _, test := range []struct {
-		name      string
-		protected bool
-		longPath  bool
+		name           string
+		protected      bool
+		labelled       bool
+		alternateOwner bool
+		longPath       bool
 	}{
 		{name: "inherited"},
-		{name: "protected", protected: true},
+		{name: "protected DACL", protected: true},
+		{name: "mandatory integrity label", labelled: true},
+		{name: "owner", alternateOwner: true},
 		{name: "long path", longPath: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -41,7 +46,22 @@ func TestServiceLocalManifestReplacementPreservesDACL(t *testing.T) {
 			if test.protected {
 				protectManifestDACL(t, path)
 			}
-			before := manifestDACLSddl(t, path)
+			if test.labelled {
+				labelManifest(t, path)
+			}
+			if test.alternateOwner {
+				changeManifestOwner(t, path)
+			}
+			before, err := readManifestProtection(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.protected && !before.protected {
+				t.Fatal("test requires a protected DACL")
+			}
+			if test.labelled && before.label == nil {
+				t.Fatal("test requires an explicit mandatory integrity label")
+			}
 
 			if err := addServiceManagedInstalls(cfg, []string{"New"}); err != nil {
 				t.Fatal(err)
@@ -51,8 +71,13 @@ func TestServiceLocalManifestReplacementPreservesDACL(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(items, []string{"Keep", "New"}) {
 				t.Fatalf("replacement contents = %v, error = %v", items, err)
 			}
-			if after := manifestDACLSddl(t, path); after != before {
-				t.Fatalf("replacement DACL = %q, want %q", after, before)
+			after, err := readManifestProtection(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			same, err := before.matches(after)
+			if err != nil || !same {
+				t.Fatalf("replacement did not preserve Windows ownership, DACL, and integrity label: %v", err)
 			}
 		})
 	}
@@ -79,13 +104,46 @@ func protectManifestDACL(t *testing.T, path string) {
 	}
 }
 
-func manifestDACLSddl(t *testing.T, path string) string {
+func labelManifest(t *testing.T, path string) {
 	t.Helper()
-	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	descriptor, err := windows.SecurityDescriptorFromString("S:(ML;;NW;;;ME)")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return descriptor.String()
+	label, _, err := descriptor.SACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION,
+		nil, nil, nil, label); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func changeManifestOwner(t *testing.T, path string) {
+	t.Helper()
+	before, err := readManifestProtection(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenUser, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherOwner := tokenUser.User.Sid
+	if before.owner.Equals(otherOwner) {
+		otherOwner, err = windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION,
+		otherOwner, nil, nil, nil); err != nil {
+		if errors.Is(err, windows.ERROR_INVALID_OWNER) || errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			t.Skipf("Windows test token cannot assign an alternate owner: %v", err)
+		}
+		t.Fatal(err)
+	}
 }
 
 func TestServiceLocalManifestReplacementFailureKeepsPreviousFile(t *testing.T) {

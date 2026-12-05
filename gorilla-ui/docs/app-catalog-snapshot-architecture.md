@@ -108,6 +108,8 @@ Persistence is atomic and includes snapshot schema/source validation. Failure to
 
 The packaged UI also persists its last successfully reconciled presentation state under per-user LocalAppData / packaged-app storage.
 
+The UI serializes each cache update to a temporary file beside the current cache before replacing it. A canceled or failed update leaves the previous cache available. Cached icon paths refer to independently managed files that may expire or be missing. The catalog and details views display the generic icon when a custom icon can't be opened or decoded, and retry the icon when a catalog snapshot is applied even if its path is unchanged.
+
 This separate layer exists for a different failure domain:
 
 - the service is unavailable;

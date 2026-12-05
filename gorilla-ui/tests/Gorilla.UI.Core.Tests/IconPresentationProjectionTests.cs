@@ -27,6 +27,26 @@ public sealed class IconPresentationProjectionTests
     }
 
     [Fact]
+    public async Task RefreshCatalogAsync_RevalidatesAnUnchangedIconPath()
+    {
+        const string path = @"C:\cache\catalog-icons\app.png";
+        var client = new FakeClient { Catalog = [ProtocolItem(path)] };
+        var viewModel = CreateViewModel(client);
+        await viewModel.InitializeAsync(CancellationToken.None);
+        var item = Assert.Single(viewModel.Items);
+        var originalRevision = item.IconRevision;
+        var changes = new List<string?>();
+        item.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
+
+        await viewModel.RefreshCatalogAsync(CancellationToken.None);
+
+        Assert.Same(item, Assert.Single(viewModel.Items));
+        Assert.Equal(path, item.IconPath);
+        Assert.NotEqual(originalRevision, item.IconRevision);
+        Assert.Contains(nameof(UiOptionalInstallItem.IconRevision), changes);
+    }
+
+    [Fact]
     public async Task RefreshCatalogAsync_ClearsPreviousIconPathOnSameCanonicalItem()
     {
         var client = new FakeClient

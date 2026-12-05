@@ -34,7 +34,7 @@
                         <Border Padding="14" Height="176" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" AutomationProperties.AutomationId="CatalogCard" AutomationProperties.Name="{Binding DisplayName}">
                             <Grid RowDefinitions="*,Auto">
                                 <Grid ColumnDefinitions="64,*">
-                                    <controls:CatalogIcon IconPath="{Binding IconPath}" IconSize="64" VerticalAlignment="Top" HorizontalAlignment="Left" AutomationProperties.AutomationId="CatalogIcon" />
+                                    <controls:CatalogIcon IconPath="{Binding IconPath}" IconRevision="{Binding IconRevision}" IconSize="64" VerticalAlignment="Top" HorizontalAlignment="Left" AutomationProperties.AutomationId="CatalogIcon" />
                                     <Grid Grid.Column="1" Margin="16,0,0,0" RowDefinitions="Auto,Auto,38,*">
                                         <TextBlock Text="{Binding DisplayName}" FontSize="17" FontWeight="SemiBold" TextWrapping="WrapWholeWords" TextTrimming="CharacterEllipsis" MaxLines="2" AutomationProperties.AutomationId="CatalogDisplayName" />
                                         <StackPanel Grid.Row="1" Margin="0,5,0,0" Spacing="1">

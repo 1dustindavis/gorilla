@@ -61,6 +61,20 @@ public sealed class UiOptionalInstallItem : INotifyPropertyChanged
         set => SetField(ref _iconPath, value);
     }
 
+    public int IconRevision { get; private set; }
+
+    internal void ApplyIconPath(string? path)
+    {
+        if (SetField(ref _iconPath, path, nameof(IconPath)) || string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        // A catalog refresh can restore or replace an icon at the same cache path.
+        IconRevision++;
+        OnPropertyChanged(nameof(IconRevision));
+    }
+
     public string? TargetVersion
     {
         get => _targetVersion;

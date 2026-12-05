@@ -40,6 +40,71 @@ public class OptionalInstallsCacheTests
     }
 
     [Fact]
+    public async Task JsonFileStore_CanceledUpdatePreservesLastCompleteCache()
+    {
+        var tempDir = MakeTempDirectory();
+        try
+        {
+            var cachePath = Path.Combine(tempDir, "optional-installs.json");
+            var store = new JsonFileOptionalInstallsCacheStore(cachePath);
+            var original = new OptionalInstallsCacheDocument(
+                DateTimeOffset.Parse("2026-02-14T18:10:00Z"),
+                DateTimeOffset.Parse("2026-02-14T16:10:00Z"),
+                [MakeItem("First", false, DateTimeOffset.UnixEpoch)]
+            );
+            await store.SaveAsync(original, CancellationToken.None);
+            var updated = original with
+            {
+                SourceGeneratedAtUtc = original.SourceGeneratedAtUtc.AddHours(1),
+                Items = [MakeItem("Second", false, DateTimeOffset.UnixEpoch)],
+            };
+            using var canceled = new CancellationTokenSource();
+            canceled.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.SaveAsync(updated, canceled.Token));
+
+            var loaded = Assert.IsType<OptionalInstallsCacheDocument>(await store.LoadAsync(CancellationToken.None));
+            Assert.Equal(original.SourceGeneratedAtUtc, loaded.SourceGeneratedAtUtc);
+            Assert.Equal("First", Assert.Single(loaded.Items).ItemName);
+            Assert.Equal(cachePath, Assert.Single(Directory.GetFileSystemEntries(tempDir)));
+
+            await store.SaveAsync(updated, CancellationToken.None);
+
+            loaded = Assert.IsType<OptionalInstallsCacheDocument>(await store.LoadAsync(CancellationToken.None));
+            Assert.Equal(updated.SourceGeneratedAtUtc, loaded.SourceGeneratedAtUtc);
+            Assert.Equal("Second", Assert.Single(loaded.Items).ItemName);
+            Assert.Equal(cachePath, Assert.Single(Directory.GetFileSystemEntries(tempDir)));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task JsonFileStore_WhenDestinationIsADirectory_DiscardsCandidate()
+    {
+        var tempDir = MakeTempDirectory();
+        try
+        {
+            var cachePath = Path.Combine(tempDir, "optional-installs.json");
+            Directory.CreateDirectory(cachePath);
+            var store = new JsonFileOptionalInstallsCacheStore(cachePath);
+            var document = new OptionalInstallsCacheDocument(DateTimeOffset.UtcNow, DateTimeOffset.UnixEpoch, []);
+
+            var exception = await Record.ExceptionAsync(() => store.SaveAsync(document, CancellationToken.None));
+
+            Assert.True(exception is IOException or UnauthorizedAccessException, $"Unexpected error: {exception}");
+            Assert.True(Directory.Exists(cachePath));
+            Assert.Equal(cachePath, Assert.Single(Directory.GetFileSystemEntries(tempDir)));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task JsonFileStore_MalformedJson_ReturnsNull()
     {
         var tempDir = MakeTempDirectory();

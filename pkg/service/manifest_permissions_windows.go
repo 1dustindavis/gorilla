@@ -41,24 +41,49 @@ func preserveManifestPermissions(candidate *os.File, path string) error {
 		return err
 	}
 
-	information := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION)
-	if previous.protected {
-		information |= windows.PROTECTED_DACL_SECURITY_INFORMATION
-	}
+	information := windows.SECURITY_INFORMATION(0)
 	var owner *windows.SID
 	if !previous.owner.Equals(staged.owner) {
 		information |= windows.OWNER_SECURITY_INFORMATION
 		owner = previous.owner
 	}
-	if previous.label != nil {
+	previousDACL, err := previous.daclString()
+	if err != nil {
+		return err
+	}
+	stagedDACL, err := staged.daclString()
+	if err != nil {
+		return err
+	}
+	var dacl *windows.ACL
+	if previous.protected != staged.protected || previousDACL != stagedDACL {
+		if !previous.protected {
+			return errors.New("cannot safely retain a custom unprotected manifest DACL during atomic replacement")
+		}
+		information |= windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
+		dacl = previous.dacl
+	}
+	previousLabel, err := previous.labelString()
+	if err != nil {
+		return err
+	}
+	stagedLabel, err := staged.labelString()
+	if err != nil {
+		return err
+	}
+	var label *windows.ACL
+	if previousLabel == stagedLabel {
+		label = nil
+	} else if previous.label != nil {
 		information |= windows.LABEL_SECURITY_INFORMATION
+		label = previous.label
 	} else if staged.label != nil {
 		return errors.New("staged manifest inherited a mandatory integrity label missing from the existing manifest")
 	}
 
 	// Copy the metadata before writing manifest data. A denied update must
 	// leave the existing manifest and its security descriptor in place.
-	if err := windows.SetNamedSecurityInfo(source, windows.SE_FILE_OBJECT, information, owner, nil, previous.dacl, previous.label); err != nil {
+	if err := windows.SetNamedSecurityInfo(source, windows.SE_FILE_OBJECT, information, owner, nil, dacl, label); err != nil {
 		return err
 	}
 	staged, err = readManifestProtection(source)
@@ -84,6 +109,39 @@ func preserveManifestPermissions(candidate *os.File, path string) error {
 		)
 	}
 	return nil
+}
+
+func (p manifestProtection) daclString() (string, error) {
+	descriptor, err := windows.NewSecurityDescriptor()
+	if err != nil {
+		return "", err
+	}
+	if err := descriptor.SetDACL(p.dacl, true, false); err != nil {
+		return "", err
+	}
+	sddl := descriptor.String()
+	if sddl == "" {
+		return "", errors.New("encode manifest DACL")
+	}
+	return sddl, nil
+}
+
+func (p manifestProtection) labelString() (string, error) {
+	if p.label == nil {
+		return "", nil
+	}
+	descriptor, err := windows.NewSecurityDescriptor()
+	if err != nil {
+		return "", err
+	}
+	if err := descriptor.SetSACL(p.label, true, false); err != nil {
+		return "", err
+	}
+	sddl := descriptor.String()
+	if sddl == "" {
+		return "", errors.New("encode manifest integrity label")
+	}
+	return sddl, nil
 }
 
 func readManifestProtection(path string) (manifestProtection, error) {

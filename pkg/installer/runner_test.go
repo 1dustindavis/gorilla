@@ -4,18 +4,20 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
+	"github.com/1dustindavis/gorilla/pkg/subprocess"
 )
 
 func TestGetNupkgIDsWithRunner(t *testing.T) {
 	var gotCommand string
 	var gotArguments []string
-	runner := func(command string, arguments []string) (string, error) {
+	runner := func(command string, arguments []string) (subprocess.Result, error) {
 		gotCommand = command
 		gotArguments = append([]string(nil), arguments...)
-		return " chef-client \n\nchef-client-alt\n", nil
+		return subprocess.Result{Stdout: " chef-client \n\nchef-client-alt\n"}, nil
 	}
 
 	ids, err := getNupkgIDsWithRunner(`C:\packages`, "--version=1.2.3", runner)
@@ -34,10 +36,43 @@ func TestGetNupkgIDsWithRunner(t *testing.T) {
 	}
 }
 
+func TestGetNupkgIDsWithRunnerRejectsTruncatedOutput(t *testing.T) {
+	runner := func(string, []string) (subprocess.Result, error) {
+		return subprocess.Result{Stdout: "partial-package-id", StdoutTruncated: true}, nil
+	}
+
+	_, err := getNupkgIDsWithRunner(`C:\packages`, "--version=1.2.3", runner)
+	if err == nil || !strings.Contains(err.Error(), "truncated") {
+		t.Fatalf("error = %v, want clear truncation error", err)
+	}
+}
+
+func TestInstallItemWithRunnerDoesNotTreatTruncatedDiagnosticsAsFailure(t *testing.T) {
+	item := catalog.Item{
+		DisplayName: "MSI Test",
+		Installer: catalog.InstallerItem{
+			Type:     "msi",
+			Location: "packages/chef-client/chef-client-14.3.37-1-x64.msi",
+			Hash:     "a1d4982abbb2bd2ccc238372ae688c790659c2c120efcee329fcca49c7c8fa9a",
+		},
+	}
+	runner := func(string, []string) (subprocess.Result, error) {
+		return subprocess.Result{Stdout: "diagnostic prefix", StdoutTruncated: true, StderrTruncated: true}, nil
+	}
+
+	output, err := installItemResultWithRunner(item, "https://example.com/chef-client/chef-client-14.3.37-1-x64.msi", "testdata/", runner)
+	if err != nil {
+		t.Fatalf("truncated diagnostics changed process success: %v", err)
+	}
+	if output != "diagnostic prefix" {
+		t.Fatalf("output = %q, want retained diagnostics", output)
+	}
+}
+
 func TestResolveNupkgIDWithRunnerExplicitIDDoesNotExecute(t *testing.T) {
-	runner := func(string, []string) (string, error) {
+	runner := func(string, []string) (subprocess.Result, error) {
 		t.Fatal("runner should not be called when package_id is explicit")
-		return "", nil
+		return subprocess.Result{}, nil
 	}
 
 	id, err := resolveNupkgIDWithRunner("Chef Client", `C:\packages`, "--version=1.2.3", " chef-client ", runner)
@@ -51,8 +86,8 @@ func TestResolveNupkgIDWithRunnerExplicitIDDoesNotExecute(t *testing.T) {
 
 func TestResolveNupkgIDWithRunnerPropagatesLookupError(t *testing.T) {
 	lookupErr := errors.New("lookup failed")
-	runner := func(string, []string) (string, error) {
-		return "", lookupErr
+	runner := func(string, []string) (subprocess.Result, error) {
+		return subprocess.Result{}, lookupErr
 	}
 
 	_, err := resolveNupkgIDWithRunner("Chef Client", `C:\packages`, "--version=1.2.3", "", runner)
@@ -75,10 +110,10 @@ func TestInstallItemWithRunnerBuildsMSICommandWithoutExecutingInstaller(t *testi
 
 	var gotCommand string
 	var gotArguments []string
-	runner := func(command string, arguments []string) (string, error) {
+	runner := func(command string, arguments []string) (subprocess.Result, error) {
 		gotCommand = command
 		gotArguments = append([]string(nil), arguments...)
-		return "fake installer output", nil
+		return subprocess.Result{Stdout: "fake installer output"}, nil
 	}
 
 	gotOutput := installItemWithRunner(item, "https://example.com/chef-client/chef-client-14.3.37-1-x64.msi", "testdata/", runner)
@@ -108,10 +143,10 @@ func TestUninstallItemWithRunnerBuildsMSIXCommandWithoutExecutingPowerShell(t *t
 
 	var gotCommand string
 	var gotArguments []string
-	runner := func(command string, arguments []string) (string, error) {
+	runner := func(command string, arguments []string) (subprocess.Result, error) {
 		gotCommand = command
 		gotArguments = append([]string(nil), arguments...)
-		return "fake uninstall output", nil
+		return subprocess.Result{Stdout: "fake uninstall output"}, nil
 	}
 
 	gotOutput := uninstallItemWithRunner(item, "", "testdata/", runner)

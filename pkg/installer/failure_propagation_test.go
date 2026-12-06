@@ -8,14 +8,15 @@ import (
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/download"
+	"github.com/1dustindavis/gorilla/pkg/subprocess"
 )
 
 func failingCommandRunner(runnerErr error) commandRunner {
-	return func(command string, arguments []string) (string, error) {
+	return func(command string, arguments []string) (subprocess.Result, error) {
 		if command == commandNupkg && len(arguments) > 0 && arguments[0] == "list" {
-			return "chef-client", nil
+			return subprocess.Result{Stdout: "chef-client"}, nil
 		}
-		return "runner output", runnerErr
+		return subprocess.Result{Stdout: "runner output"}, runnerErr
 	}
 }
 
@@ -80,7 +81,7 @@ func TestUninstallerCommandErrorsPropagateForAllTypes(t *testing.T) {
 func TestNupkgLookupErrorsPropagateBeforeActionAttempt(t *testing.T) {
 	download.SetConfig(downloadCfg)
 	lookupErr := errors.New("deliberate nupkg lookup failure")
-	runner := func(string, []string) (string, error) { return "", lookupErr }
+	runner := func(string, []string) (subprocess.Result, error) { return subprocess.Result{}, lookupErr }
 
 	installOutput, err := installItemResultWithRunner(nupkgItem, "https://example.com/chef-client/chef-client-14.3.37-1-x64.nupkg", "testdata/", runner)
 	if !errors.Is(err, lookupErr) {
@@ -114,7 +115,9 @@ func TestInstallReturnsInstallerCommandError(t *testing.T) {
 	download.SetConfig(downloadCfg)
 	statusCheckStatus = func(catalog.Item, string, string) (bool, error) { return true, nil }
 	runnerErr := errors.New("deliberate installer failure")
-	runCommand = func(string, []string) (string, error) { return "runner output", runnerErr }
+	runCommand = func(string, []string) (subprocess.Result, error) {
+		return subprocess.Result{Stdout: "runner output"}, runnerErr
+	}
 	installItemFunc = installItemResult
 
 	postInstallRan := false
@@ -150,7 +153,9 @@ func TestInstallReturnsUninstallerCommandError(t *testing.T) {
 	download.SetConfig(downloadCfg)
 	statusCheckStatus = func(catalog.Item, string, string) (bool, error) { return true, nil }
 	runnerErr := errors.New("deliberate uninstaller failure")
-	runCommand = func(string, []string) (string, error) { return "runner output", runnerErr }
+	runCommand = func(string, []string) (subprocess.Result, error) {
+		return subprocess.Result{Stdout: "runner output"}, runnerErr
+	}
 	uninstallItemFunc = uninstallItemResult
 
 	item := msiItem

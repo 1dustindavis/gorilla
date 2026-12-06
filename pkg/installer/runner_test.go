@@ -69,6 +69,22 @@ func TestInstallItemWithRunnerDoesNotTreatTruncatedDiagnosticsAsFailure(t *testi
 	}
 }
 
+func TestLineDebugWriterPreservesLines(t *testing.T) {
+	var lines []string
+	writer := newLineDebugWriter(func(line string) {
+		lines = append(lines, line)
+	})
+	_, _ = writer.Write([]byte("first line\r"))
+	_, _ = writer.Write([]byte("\nsecond"))
+	_, _ = writer.Write([]byte(" line\npartial"))
+	writer.Flush()
+
+	want := []string{"first line", "second line", "partial"}
+	if !reflect.DeepEqual(lines, want) {
+		t.Fatalf("lines = %#v, want %#v", lines, want)
+	}
+}
+
 func TestResolveNupkgIDWithRunnerExplicitIDDoesNotExecute(t *testing.T) {
 	runner := func(string, []string) (subprocess.Result, error) {
 		t.Fatal("runner should not be called when package_id is explicit")

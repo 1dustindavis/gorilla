@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -69,12 +70,19 @@ func resultErrorCode(err error, fallback string) string {
 	return fallback
 }
 
-// runCMD executes a command and captures bounded diagnostic output.
+// runCMD executes a command and logs bounded output as it arrives.
 func runCMD(command string, arguments []string) (subprocess.Result, error) {
 	cmd := execCommand(command, arguments...)
 	gorillalog.Debug("command:", command, arguments)
-	result, err := subprocess.Run(cmd)
-	logCommandResult(result)
+	gorillalog.Debug("Command Output:")
+	gorillalog.Debug("--------------------")
+	stdout := newLineDebugWriter(func(line string) { gorillalog.Debug(line) })
+	stderr := newLineDebugWriter(func(line string) { gorillalog.Debug("stderr:", line) })
+	result, err := subprocess.RunWithWriters(cmd, stdout, stderr)
+	stdout.Flush()
+	stderr.Flush()
+	gorillalog.Debug("--------------------")
+	logCommandTruncation(result)
 	if err != nil {
 		gorillalog.Warn("command:", command, arguments)
 		gorillalog.Warn("Command error:", err)
@@ -90,12 +98,47 @@ func logCommandResult(result subprocess.Result) {
 	if result.Stderr != "" {
 		gorillalog.Debug("stderr:", result.Stderr)
 	}
+	logCommandTruncation(result)
+}
+
+func logCommandTruncation(result subprocess.Result) {
 	if result.StdoutTruncated {
 		gorillalog.Debug("stdout truncated after", subprocess.CaptureLimit, "bytes")
 	}
 	if result.StderrTruncated {
 		gorillalog.Debug("stderr truncated after", subprocess.CaptureLimit, "bytes")
 	}
+}
+
+type lineDebugWriter struct {
+	pending bytes.Buffer
+	logLine func(string)
+}
+
+func newLineDebugWriter(logLine func(string)) *lineDebugWriter {
+	return &lineDebugWriter{logLine: logLine}
+}
+
+func (w *lineDebugWriter) Write(p []byte) (int, error) {
+	written := len(p)
+	_, _ = w.pending.Write(p)
+	for {
+		line, err := w.pending.ReadString('\n')
+		if err != nil {
+			_, _ = w.pending.WriteString(line)
+			break
+		}
+		w.logLine(strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"))
+	}
+	return written, nil
+}
+
+func (w *lineDebugWriter) Flush() {
+	if w.pending.Len() == 0 {
+		return
+	}
+	w.logLine(strings.TrimSuffix(w.pending.String(), "\r"))
+	w.pending.Reset()
 }
 
 // Get a Nupkg's id using `choco list`

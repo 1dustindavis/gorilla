@@ -1,13 +1,52 @@
 package subprocess
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestLimitedBufferBoundaries(t *testing.T) {
+	t.Run("exact limit", func(t *testing.T) {
+		buffer := newLimitedBuffer(4)
+		if n, err := buffer.Write([]byte("1234")); n != 4 || err != nil {
+			t.Fatalf("Write = %d, %v; want 4, nil", n, err)
+		}
+		if got := buffer.String(); got != "1234" || buffer.truncated {
+			t.Fatalf("buffer = %q, truncated = %v", got, buffer.truncated)
+		}
+	})
+
+	t.Run("one byte over", func(t *testing.T) {
+		buffer := newLimitedBuffer(4)
+		if n, err := buffer.Write([]byte("12345")); n != 5 || err != nil {
+			t.Fatalf("Write = %d, %v; want 5, nil", n, err)
+		}
+		if got := buffer.String(); got != "1234" || !buffer.truncated {
+			t.Fatalf("buffer = %q, truncated = %v", got, buffer.truncated)
+		}
+	})
+
+	t.Run("successive writes after limit", func(t *testing.T) {
+		var forwarded bytes.Buffer
+		buffer := newLimitedBufferWithWriter(4, &forwarded)
+		_, _ = buffer.Write([]byte("1234"))
+		_, _ = buffer.Write([]byte("56"))
+		_, _ = buffer.Write([]byte("7"))
+		if got := buffer.String(); got != "1234" || !buffer.truncated {
+			t.Fatalf("buffer = %q, truncated = %v", got, buffer.truncated)
+		}
+		if got := forwarded.String(); got != "1234" {
+			t.Fatalf("forwarded = %q, want retained output only", got)
+		}
+	})
+}
 
 func TestRunDrainsLongAndInterleavedOutput(t *testing.T) {
 	cmd := helperCommand(t, "interleaved")
@@ -37,6 +76,79 @@ func TestRunContinuesDrainingAfterCaptureLimit(t *testing.T) {
 	}
 	if !result.StdoutTruncated || !result.StderrTruncated {
 		t.Fatalf("truncation not exposed: %+v", result)
+	}
+}
+
+func TestRunTracksStreamTruncationIndependently(t *testing.T) {
+	for _, tc := range []struct {
+		mode            string
+		stdoutTruncated bool
+		stderrTruncated bool
+	}{
+		{mode: "stdout-truncate", stdoutTruncated: true},
+		{mode: "stderr-truncate", stderrTruncated: true},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			result, err := Run(helperCommand(t, tc.mode))
+			if err != nil {
+				t.Fatalf("Run returned error: %v", err)
+			}
+			if result.StdoutTruncated != tc.stdoutTruncated || result.StderrTruncated != tc.stderrTruncated {
+				t.Fatalf("truncation = stdout %v, stderr %v", result.StdoutTruncated, result.StderrTruncated)
+			}
+		})
+	}
+}
+
+func TestRunWithWritersForwardsOutputWhileProcessRuns(t *testing.T) {
+	cmd := helperCommand(t, "live")
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = reader.Close()
+		_ = writer.Close()
+	})
+	cmd.Stdin = reader
+	observed := make(chan struct{}, 1)
+	liveWriter := writerFunc(func(p []byte) (int, error) {
+		if strings.Contains(string(p), "ready") {
+			select {
+			case observed <- struct{}{}:
+			default:
+			}
+		}
+		return len(p), nil
+	})
+	type runResult struct {
+		result Result
+		err    error
+	}
+	done := make(chan runResult, 1)
+	go func() {
+		result, err := RunWithWriters(cmd, liveWriter, nil)
+		done <- runResult{result: result, err: err}
+	}()
+
+	select {
+	case <-observed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("output was not forwarded while the process was running")
+	}
+	_, _ = writer.Write([]byte("x"))
+	_ = writer.Close()
+
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatalf("RunWithWriters returned error: %v", got.err)
+		}
+		if got.result.Stdout != "ready\ndone\n" {
+			t.Fatalf("stdout = %q", got.result.Stdout)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("process did not finish")
 	}
 }
 
@@ -86,15 +198,35 @@ func TestSubprocessHelper(t *testing.T) {
 			_, _ = fmt.Fprint(os.Stderr, strings.Repeat("e", 1024))
 		}
 	case "truncate":
-		chunk := strings.Repeat("x", 16*1024)
-		for i := 0; i < CaptureLimit/(16*1024)+2; i++ {
-			_, _ = fmt.Fprint(os.Stdout, chunk)
-			_, _ = fmt.Fprint(os.Stderr, chunk)
-		}
+		writePastLimit(os.Stdout)
+		writePastLimit(os.Stderr)
+	case "stdout-truncate":
+		writePastLimit(os.Stdout)
+		_, _ = fmt.Fprint(os.Stderr, "short")
+	case "stderr-truncate":
+		_, _ = fmt.Fprint(os.Stdout, "short")
+		writePastLimit(os.Stderr)
+	case "live":
+		_, _ = fmt.Fprintln(os.Stdout, "ready")
+		_, _ = os.Stdin.Read(make([]byte, 1))
+		_, _ = fmt.Fprintln(os.Stdout, "done")
 	case "exit":
 		os.Exit(23)
 	default:
 		os.Exit(2)
 	}
 	os.Exit(0)
+}
+
+func writePastLimit(writer io.Writer) {
+	chunk := strings.Repeat("x", 16*1024)
+	for i := 0; i < CaptureLimit/(16*1024)+2; i++ {
+		_, _ = fmt.Fprint(writer, chunk)
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) {
+	return f(p)
 }

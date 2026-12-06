@@ -263,6 +263,7 @@ func checkAppxEvidence(catalogItem catalog.Item, installType string) (actionNeed
 
 	cmd := execCommand(subprocess.PowerShellPath(), psArgs...)
 	result, err := runProcess(cmd)
+	logCommandResult(result)
 	if err != nil {
 		gorillalog.Warn("checkAppx command error:", err)
 		return installType == "install", "", err
@@ -273,7 +274,6 @@ func checkAppxEvidence(catalogItem catalog.Item, installType string) (actionNeed
 
 	installedVersionStr = strings.TrimSpace(result.Stdout)
 	gorillalog.Debug("AppX installed version:", installedVersionStr)
-	logCommandResult(result)
 
 	installed := installedVersionStr != ""
 

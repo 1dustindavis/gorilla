@@ -2,6 +2,7 @@ package subprocess
 
 import (
 	"bytes"
+	"io"
 	"os/exec"
 )
 
@@ -20,8 +21,13 @@ type Result struct {
 // Run drains stdout and stderr concurrently and returns the original process
 // start or exit error unchanged.
 func Run(cmd *exec.Cmd) (Result, error) {
-	stdout := newLimitedBuffer(CaptureLimit)
-	stderr := newLimitedBuffer(CaptureLimit)
+	return RunWithWriters(cmd, nil, nil)
+}
+
+// RunWithWriters also forwards retained output while the process runs.
+func RunWithWriters(cmd *exec.Cmd, stdoutWriter, stderrWriter io.Writer) (Result, error) {
+	stdout := newLimitedBufferWithWriter(CaptureLimit, stdoutWriter)
+	stderr := newLimitedBufferWithWriter(CaptureLimit, stderrWriter)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 
@@ -38,10 +44,15 @@ type limitedBuffer struct {
 	buffer    bytes.Buffer
 	remaining int
 	truncated bool
+	writer    io.Writer
 }
 
 func newLimitedBuffer(limit int) *limitedBuffer {
-	return &limitedBuffer{remaining: limit}
+	return newLimitedBufferWithWriter(limit, nil)
+}
+
+func newLimitedBufferWithWriter(limit int, writer io.Writer) *limitedBuffer {
+	return &limitedBuffer{remaining: limit, writer: writer}
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
@@ -52,6 +63,9 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	}
 	if len(p) > 0 {
 		_, _ = b.buffer.Write(p)
+		if b.writer != nil {
+			_, _ = b.writer.Write(p)
+		}
 		b.remaining -= len(p)
 	}
 	return written, nil

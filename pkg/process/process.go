@@ -81,12 +81,26 @@ func firstItem(itemName string, catalogsMap map[int]map[string]catalog.Item) (ca
 // Manifests collects work from the full effective manifest set. Resolution is
 // left to execution so missing and unusable items have an explicit result.
 func Manifests(manifests []manifest.Item) (installs, uninstalls, updates []string) {
+	seenInstalls := make(map[string]struct{})
+	seenUninstalls := make(map[string]struct{})
+	seenUpdates := make(map[string]struct{})
 	for _, item := range manifests {
-		installs = append(installs, item.Installs...)
-		uninstalls = append(uninstalls, item.Uninstalls...)
-		updates = append(updates, item.Updates...)
+		installs = appendUniqueItems(installs, item.Installs, seenInstalls)
+		uninstalls = appendUniqueItems(uninstalls, item.Uninstalls, seenUninstalls)
+		updates = appendUniqueItems(updates, item.Updates, seenUpdates)
 	}
 	return
+}
+
+func appendUniqueItems(destination, candidates []string, seen map[string]struct{}) []string {
+	for _, candidate := range candidates {
+		if _, exists := seen[candidate]; exists {
+			continue
+		}
+		seen[candidate] = struct{}{}
+		destination = append(destination, candidate)
+	}
+	return destination
 }
 
 // ItemResult preserves the catalog key that was requested as well as the

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
@@ -185,7 +187,7 @@ catalogs:
 	}
 }
 
-func TestGetUsesNormalizedLocalPathIdentity(t *testing.T) {
+func TestGetUsesAbsoluteNormalizedLocalPathIdentity(t *testing.T) {
 	previousDownloadGet := downloadGet
 	t.Cleanup(func() { downloadGet = previousDownloadGet })
 	downloadGet = func(url string) ([]byte, error) {
@@ -195,8 +197,16 @@ func TestGetUsesNormalizedLocalPathIdentity(t *testing.T) {
 		return []byte("name: root\n"), nil
 	}
 
-	directory := t.TempDir()
-	first := filepath.Join(directory, "first.yaml")
+	directory, err := os.MkdirTemp(".", "manifest-identity-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	firstRelative := filepath.Join(directory, "first.yaml")
+	first, err := filepath.Abs(firstRelative)
+	if err != nil {
+		t.Fatal(err)
+	}
 	second := filepath.Join(directory, "second.yaml")
 	if err := os.WriteFile(first, []byte("name: shared\nmanaged_installs:\n  - First\ncatalogs:\n  - local\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -204,12 +214,12 @@ func TestGetUsesNormalizedLocalPathIdentity(t *testing.T) {
 	if err := os.WriteFile(second, []byte("name: shared\nmanaged_installs:\n  - Second\ncatalogs:\n  - local\n  - second\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	firstAlias := filepath.Join(directory, "nested", "..", "first.yaml")
+	firstAlias := filepath.Join(filepath.Dir(firstRelative), "nested", "..", filepath.Base(firstRelative))
 
 	manifests, catalogs, err := Get(config.Configuration{
 		URL:            "https://example.com/",
 		Manifest:       "root",
-		LocalManifests: []string{first, firstAlias, second},
+		LocalManifests: []string{firstRelative, first, firstAlias, second},
 	})
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
@@ -222,6 +232,37 @@ func TestGetUsesNormalizedLocalPathIdentity(t *testing.T) {
 	}
 	if want := []string{"local", "second"}; !reflect.DeepEqual(catalogs, want) {
 		t.Fatalf("local manifest catalogs = %v, want %v", catalogs, want)
+	}
+}
+
+func TestGetUsesCaseInsensitiveLocalPathIdentityOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths are case-insensitive")
+	}
+
+	previousDownloadGet := downloadGet
+	t.Cleanup(func() { downloadGet = previousDownloadGet })
+	downloadGet = func(url string) ([]byte, error) {
+		return []byte("name: root\n"), nil
+	}
+
+	directory := t.TempDir()
+	manifestPath := filepath.Join(directory, "local-manifest.yaml")
+	if err := os.WriteFile(manifestPath, []byte("name: local\nmanaged_installs:\n  - Local\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	caseVariant := filepath.Join(directory, strings.ToUpper(filepath.Base(manifestPath)))
+
+	manifests, _, err := Get(config.Configuration{
+		URL:            "https://example.com/",
+		Manifest:       "root",
+		LocalManifests: []string{manifestPath, caseVariant},
+	})
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if len(manifests) != 2 {
+		t.Fatalf("len(manifests) = %d, want root and one local file", len(manifests))
 	}
 }
 

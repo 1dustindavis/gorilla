@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
@@ -81,11 +83,14 @@ func Get(cfg config.Configuration) (manifests []Item, newCatalogs []string, err 
 	seenLocalManifests := make(map[string]struct{}, len(cfg.LocalManifests))
 	if len(cfg.LocalManifests) > 0 {
 		for _, manifestPath := range cfg.LocalManifests {
-			manifestPath = filepath.Clean(manifestPath)
-			if _, exists := seenLocalManifests[manifestPath]; exists {
+			manifestIdentity, err := localManifestIdentity(manifestPath)
+			if err != nil {
+				return nil, nil, err
+			}
+			if _, exists := seenLocalManifests[manifestIdentity]; exists {
 				continue
 			}
-			seenLocalManifests[manifestPath] = struct{}{}
+			seenLocalManifests[manifestIdentity] = struct{}{}
 			var localManifest Item
 			gorillalog.Info("Manifest File:", manifestPath)
 			localManifestsYaml, err := os.ReadFile(manifestPath)
@@ -105,6 +110,18 @@ func Get(cfg config.Configuration) (manifests []Item, newCatalogs []string, err 
 	}
 
 	return manifests, newCatalogs, nil
+}
+
+func localManifestIdentity(manifestPath string) (string, error) {
+	absolutePath, err := filepath.Abs(manifestPath)
+	if err != nil {
+		return "", err
+	}
+	identity := filepath.Clean(absolutePath)
+	if runtime.GOOS == "windows" {
+		identity = strings.ToLower(identity)
+	}
+	return identity, nil
 }
 
 func parseManifest(manifestURL string, yamlFile []byte) (Item, error) {

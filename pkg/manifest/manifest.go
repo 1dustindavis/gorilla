@@ -3,6 +3,9 @@ package manifest
 import (
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
@@ -29,23 +32,26 @@ var downloadGet = download.Get
 // 2) Aditional catalogs that need to be added to the config
 // 3) Any retrieval or parse error encountered while loading manifests
 func Get(cfg config.Configuration) (manifests []Item, newCatalogs []string, err error) {
-	// Create a slice with the names of all manifests
-	// This is so we can track them before we get the data
-	var manifestsList []string
+	// Remote identity comes from the requested logical name. The optional YAML
+	// name is descriptive and must not cause a different document to be dropped.
+	manifestsList := []string{cfg.Manifest}
+	queuedManifests := map[string]struct{}{cfg.Manifest: {}}
+	seenCatalogs := make(map[string]struct{}, len(cfg.Catalogs))
+	for _, name := range cfg.Catalogs {
+		seenCatalogs[name] = struct{}{}
+	}
+	appendCatalogs := func(candidates []string) {
+		for _, name := range candidates {
+			if _, exists := seenCatalogs[name]; exists {
+				continue
+			}
+			seenCatalogs[name] = struct{}{}
+			newCatalogs = append(newCatalogs, name)
+		}
+	}
 
-	// Setup iteration tracking for manifests
-	var manifestsTotal int
-	var manifestsProcessed = 0
-	var manifestsRemaining = 1
-
-	// Add the top level manifest to the list
-	manifestsList = append(manifestsList, cfg.Manifest)
-
-	for manifestsRemaining > 0 {
+	for manifestsProcessed := 0; manifestsProcessed < len(manifestsList); manifestsProcessed++ {
 		currentManifest := manifestsList[manifestsProcessed]
-
-		// Add the current manifest to our working list
-		workingList := []string{currentManifest}
 
 		// Download the manifest
 		manifestURL := cfg.URL + "manifests/" + currentManifest + ".yaml"
@@ -60,80 +66,62 @@ func Get(cfg config.Configuration) (manifests []Item, newCatalogs []string, err 
 			return nil, nil, err
 		}
 
-		// Add any includes to our working list
-		workingList = append(workingList, newManifest.Includes...)
-
-		// Get workingList unique items, and add to the real list
-		for _, item := range workingList {
-
-			// Check if unique in manifestsList
-			var uniqueInList = true
-			for i := range manifestsList {
-				if manifestsList[i] == item {
-					uniqueInList = false
-				}
+		for _, includedManifest := range newManifest.Includes {
+			if _, exists := queuedManifests[includedManifest]; exists {
+				continue
 			}
-			// Update manifestsList if it is unique
-			if uniqueInList {
-				manifestsList = append(manifestsList, item)
-			}
+			queuedManifests[includedManifest] = struct{}{}
+			manifestsList = append(manifestsList, includedManifest)
 		}
 
-		// Check if this is unique in manifests
-		var uniqueInManifests = true
-		for i := range manifests {
-			if manifests[i].Name == newManifest.Name {
-				uniqueInManifests = false
-			}
-		}
-		// Update manifests
-		if uniqueInManifests {
-			// manifests = append([]Item{newManifest}, manifests...)
-			manifests = append(manifests, newManifest)
-		}
+		manifests = append(manifests, newManifest)
 
-		// If any catalogs are in the manifest, append them to the end of the list
-		for _, newCatalog := range newManifest.Catalogs {
-			// Before adding it, check if it is already on the list
-			var match bool
-			for _, oldCatalog := range cfg.Catalogs {
-				if oldCatalog == newCatalog {
-					match = true
-				}
-			}
-			// If "match" is still false, it is not already in the catalog slice
-			if !match {
-				newCatalogs = append(newCatalogs, newCatalog)
-			}
-		}
-
-		// Increment counters
-		manifestsTotal = len(manifestsList)
-		manifestsProcessed++
-		manifestsRemaining = manifestsTotal - manifestsProcessed
+		appendCatalogs(newManifest.Catalogs)
 	}
 
 	// Add the local manifest after processing all other manifests
+	seenLocalManifests := make(map[string]struct{}, len(cfg.LocalManifests))
 	if len(cfg.LocalManifests) > 0 {
-		for _, manifest := range cfg.LocalManifests {
+		for _, manifestPath := range cfg.LocalManifests {
+			manifestIdentity, err := localManifestIdentity(manifestPath)
+			if err != nil {
+				return nil, nil, err
+			}
+			if _, exists := seenLocalManifests[manifestIdentity]; exists {
+				continue
+			}
+			seenLocalManifests[manifestIdentity] = struct{}{}
 			var localManifest Item
-			gorillalog.Info("Manifest File:", manifest)
-			localManifestsYaml, err := os.ReadFile(manifest)
+			gorillalog.Info("Manifest File:", manifestPath)
+			localManifestsYaml, err := os.ReadFile(manifestPath)
 			if err != nil {
 				if errors.Is(err, os.ErrNotExist) {
 					continue
 				}
 				return nil, nil, err
 			}
-			localManifest, err = parseManifest(manifest, localManifestsYaml)
+			localManifest, err = parseManifest(manifestPath, localManifestsYaml)
 			if err != nil {
 				return nil, nil, err
 			}
 			manifests = append(manifests, localManifest)
+			appendCatalogs(localManifest.Catalogs)
 		}
 	}
 
 	return manifests, newCatalogs, nil
+}
+
+func localManifestIdentity(manifestPath string) (string, error) {
+	absolutePath, err := filepath.Abs(manifestPath)
+	if err != nil {
+		return "", err
+	}
+	identity := filepath.Clean(absolutePath)
+	if runtime.GOOS == "windows" {
+		identity = strings.ToLower(identity)
+	}
+	return identity, nil
 }
 
 func parseManifest(manifestURL string, yamlFile []byte) (Item, error) {

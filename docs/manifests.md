@@ -27,3 +27,5 @@ catalogs:
 - `catalogs`: Catalogs added after those listed in client configuration.
 
 Remote manifests are loaded from `<url>manifests/<name>.yaml`. Files listed in the configuration's `local_manifests` are processed afterward. See [the example manifest](../examples/example_manifest.yaml).
+
+Included manifests are loaded once by their requested name. Repeating an item in the same managed action also processes it once, in first-seen order. Assignments in different actions stay separate, so avoid assigning one item to conflicting actions.

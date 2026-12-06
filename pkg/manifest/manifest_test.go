@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
@@ -113,6 +115,154 @@ func TestGetCatalogs(t *testing.T) {
 
 	if !slicesMatch {
 		t.Errorf("\nExpected: %#v\nActual: %#v", expectedCatalogs, newCatalogs)
+	}
+}
+
+func TestGetUsesRequestedRemoteIdentityAndDeduplicatesCatalogs(t *testing.T) {
+	previousDownloadGet := downloadGet
+	t.Cleanup(func() { downloadGet = previousDownloadGet })
+
+	documents := map[string]string{
+		"https://example.com/manifests/root.yaml": `name: root
+included_manifests:
+  - child-a
+  - child-b
+  - child-a
+managed_installs:
+  - Root
+catalogs:
+  - configured
+  - extra
+  - extra
+`,
+		"https://example.com/manifests/child-a.yaml": `name: duplicate-name
+managed_installs:
+  - ChildA
+catalogs:
+  - extra
+  - child
+`,
+		"https://example.com/manifests/child-b.yaml": `name: duplicate-name
+included_manifests:
+  - root
+managed_installs:
+  - ChildB
+catalogs:
+  - child
+  - last
+`,
+	}
+	requests := make(map[string]int)
+	downloadGet = func(url string) ([]byte, error) {
+		requests[url]++
+		document, ok := documents[url]
+		if !ok {
+			return nil, fmt.Errorf("unexpected manifest URL %s", url)
+		}
+		return []byte(document), nil
+	}
+
+	manifests, catalogs, err := Get(config.Configuration{
+		URL:      "https://example.com/",
+		Manifest: "root",
+		Catalogs: []string{"configured"},
+	})
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if len(manifests) != 3 {
+		t.Fatalf("len(manifests) = %d, want 3 distinct requested documents", len(manifests))
+	}
+	if got := []string{manifests[0].Installs[0], manifests[1].Installs[0], manifests[2].Installs[0]}; !reflect.DeepEqual(got, []string{"Root", "ChildA", "ChildB"}) {
+		t.Fatalf("manifest contributions = %v, want all requested documents in discovery order", got)
+	}
+	if got, want := catalogs, []string{"extra", "child", "last"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("new catalogs = %v, want %v", got, want)
+	}
+	if requests["https://example.com/manifests/child-a.yaml"] != 1 {
+		t.Fatalf("repeated include was fetched %d times, want 1", requests["https://example.com/manifests/child-a.yaml"])
+	}
+	if requests["https://example.com/manifests/root.yaml"] != 1 {
+		t.Fatalf("include cycle fetched root %d times, want 1", requests["https://example.com/manifests/root.yaml"])
+	}
+}
+
+func TestGetUsesAbsoluteNormalizedLocalPathIdentity(t *testing.T) {
+	previousDownloadGet := downloadGet
+	t.Cleanup(func() { downloadGet = previousDownloadGet })
+	downloadGet = func(url string) ([]byte, error) {
+		if url != "https://example.com/manifests/root.yaml" {
+			return nil, fmt.Errorf("unexpected manifest URL %s", url)
+		}
+		return []byte("name: root\n"), nil
+	}
+
+	directory, err := os.MkdirTemp(".", "manifest-identity-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	firstRelative := filepath.Join(directory, "first.yaml")
+	first, err := filepath.Abs(firstRelative)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := filepath.Join(directory, "second.yaml")
+	if err := os.WriteFile(first, []byte("name: shared\nmanaged_installs:\n  - First\ncatalogs:\n  - local\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, []byte("name: shared\nmanaged_installs:\n  - Second\ncatalogs:\n  - local\n  - second\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	firstAlias := filepath.Join(filepath.Dir(firstRelative), "nested", "..", filepath.Base(firstRelative))
+
+	manifests, catalogs, err := Get(config.Configuration{
+		URL:            "https://example.com/",
+		Manifest:       "root",
+		LocalManifests: []string{firstRelative, first, firstAlias, second},
+	})
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if len(manifests) != 3 {
+		t.Fatalf("len(manifests) = %d, want root and two distinct local files", len(manifests))
+	}
+	if got := []string{manifests[1].Installs[0], manifests[2].Installs[0]}; !reflect.DeepEqual(got, []string{"First", "Second"}) {
+		t.Fatalf("local manifest contributions = %v, want both distinct paths once", got)
+	}
+	if want := []string{"local", "second"}; !reflect.DeepEqual(catalogs, want) {
+		t.Fatalf("local manifest catalogs = %v, want %v", catalogs, want)
+	}
+}
+
+func TestGetUsesCaseInsensitiveLocalPathIdentityOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths are case-insensitive")
+	}
+
+	previousDownloadGet := downloadGet
+	t.Cleanup(func() { downloadGet = previousDownloadGet })
+	downloadGet = func(url string) ([]byte, error) {
+		return []byte("name: root\n"), nil
+	}
+
+	directory := t.TempDir()
+	manifestPath := filepath.Join(directory, "local-manifest.yaml")
+	if err := os.WriteFile(manifestPath, []byte("name: local\nmanaged_installs:\n  - Local\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	caseVariant := filepath.Join(directory, strings.ToUpper(filepath.Base(manifestPath)))
+
+	manifests, _, err := Get(config.Configuration{
+		URL:            "https://example.com/",
+		Manifest:       "root",
+		LocalManifests: []string{manifestPath, caseVariant},
+	})
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if len(manifests) != 2 {
+		t.Fatalf("len(manifests) = %d, want root and one local file", len(manifests))
 	}
 }
 

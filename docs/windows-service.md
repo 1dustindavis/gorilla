@@ -17,18 +17,15 @@ Set another interval with Go duration syntax:
 service_interval: 30m
 ```
 
-The service creates its initial named-pipe endpoint before reporting that it is
-running. If the listener subsequently fails, the service logs the error and
-stops through its normal shutdown path. Startup and periodic convergence
-failures are logged with the trigger and failure stage. Repository request
-diagnostics use the HTTP status or error type without copying request URLs into
-these warnings.
+The service opens its named pipe before reporting that it is running. If the
+listener later fails, the service logs the error and stops cleanly. Startup and
+scheduled failures include the trigger and failure stage. HTTP warnings do not
+include repository URLs.
 
-An unexpected error during a targeted action completes its tracked operation
-and releases the managed execution lock. A failed post-action observation
-does not override an installer failure already reported by managed execution.
-A failed background refresh retains the previous catalog snapshot and can be
-retried. Icon resolution failures affect only the corresponding image.
+If a targeted action stops unexpectedly, Gorilla marks the operation as failed
+and releases the managed execution lock. A verification failure does not hide
+an earlier installer failure. A failed refresh keeps the previous catalog
+snapshot, and an icon failure affects only that icon.
 
 ## Official installation
 

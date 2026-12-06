@@ -21,7 +21,7 @@ service_interval: 1h
 
 ## Keys
 
-- `url`: Base URL containing the `manifests/` and `catalogs/` directories. A local repository may use a URL such as `file://C:/example/gorilla/`.
+- `url`: Base URL containing the `manifests/` and `catalogs/` directories. A local repository may use `file://C:/example/gorilla/` or `file:///C:/example/gorilla/`. Use `file://server/share/gorilla/` for a UNC share.
 - `manifest`: Primary manifest assigned to the computer.
 - `catalogs`: Optional ordered list of catalogs. Catalogs may instead be supplied by manifests.
 - `url_packages`: Optional alternate base URL for package downloads. Defaults to `url`.

@@ -78,20 +78,16 @@ prevents an old UI removal request from repeatedly uninstalling software. If the
 service-owned manifest cannot be read, parsed, or rewritten, startup stops with
 the manifest path, reason for the migration, and underlying filesystem/YAML error.
 
-The service writes and flushes a replacement file before installing it at the
-local manifest path. An interruption while writing the replacement leaves the
-previous manifest available.
-On Windows, the service preserves the existing manifest's owner, discretionary
-access list, and explicit integrity label. The service account needs access to
-read the existing security metadata, set metadata where it differs, and create
-and replace files in the directory. If Windows denies the replacement or the
-metadata cannot be retained, the service leaves the previous manifest in place
-and reports the failure. If the local manifest is a symbolic link, its target
-must exist before the service can update it.
+The service writes and flushes a complete temporary file before replacing the
+local manifest. If the write or replacement fails, the old manifest stays in
+place.
 
-Atomic replacement supports inherited discretionary access lists and protected
-custom lists. If an existing manifest has a custom discretionary access list
-while inheritance remains enabled, the service fails the update and retains the
-old file because Windows can merge inherited entries while replacing that list.
-An administrator must either protect that custom list from inheritance or
+On Windows, the replacement keeps the existing owner, permissions, and explicit
+integrity label. The service account must be able to read and set that metadata
+and replace files in the directory. A manifest symbolic link must point to an
+existing file.
+
+Inherited permissions and protected custom access lists are supported. Gorilla
+rejects a custom access list that still has inheritance enabled because Windows
+may merge inherited entries during replacement. Protect the custom list or
 restore the directory's inherited permissions before retrying.

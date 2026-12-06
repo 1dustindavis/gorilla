@@ -149,6 +149,44 @@ func TestFileHashLocal(t *testing.T) {
 
 }
 
+func TestGetReadsEscapedLocalFileWithoutHTTPConfiguration(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "repository file.yaml")
+	want := []byte("catalog: local")
+	if err := os.WriteFile(filePath, want, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	original := downloadCfg
+	t.Cleanup(func() { downloadCfg = original })
+	downloadCfg.TLSAuth = true
+	downloadCfg.TLSClientCert = filepath.Join(dir, "missing-client.pem")
+	downloadCfg.TLSClientKey = filepath.Join(dir, "missing-client.key")
+	downloadCfg.TLSServerCert = filepath.Join(dir, "missing-server.pem")
+	downloadCfg.AuthUser = "unused-user"
+	downloadCfg.AuthPass = "unused-password"
+
+	urlPath := filepath.ToSlash(filePath)
+	if !strings.HasPrefix(urlPath, "/") {
+		urlPath = "/" + urlPath
+	}
+	localURL := (&url.URL{Scheme: "file", Path: urlPath}).String()
+	got, err := Get(localURL)
+	if err != nil {
+		t.Fatalf("Get(%q) returned an error: %v", localURL, err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("Get(%q) = %q, want %q", localURL, got, want)
+	}
+}
+
+func TestGetRejectsMalformedFileURL(t *testing.T) {
+	contents, err := Get("file:///repository/%zz/catalog.yaml")
+	if err == nil || !strings.Contains(err.Error(), "invalid URL escape") || contents != nil {
+		t.Fatalf("malformed file URL returned contents=%q error=%v", contents, err)
+	}
+}
+
 // TestFileTimeout verifies a connection will timeout
 func TestFileTimeout(t *testing.T) {
 	// Check it this is short run

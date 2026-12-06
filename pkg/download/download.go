@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -77,6 +78,18 @@ func (e *StatusError) Error() string {
 // Timeout is 10 seconds
 // Will only write to disk if http status code is 2XX
 func Get(url string) ([]byte, error) {
+	parsedURL, err := neturl.Parse(url)
+	if err != nil {
+		return nil, err
+	}
+	if strings.EqualFold(parsedURL.Scheme, "file") {
+		filePath, err := fileURLPath(parsedURL)
+		if err != nil {
+			return nil, err
+		}
+		return os.ReadFile(filePath)
+	}
+
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -124,7 +137,6 @@ func Get(url string) ([]byte, error) {
 		}
 	} else {
 		// Setup our http client without tls auth
-		// Defining the transport separately so we can add a `file://` protocol
 		transport := &http.Transport{
 			DialContext: (&net.Dialer{
 				Timeout:   10 * time.Second,
@@ -134,9 +146,6 @@ func Get(url string) ([]byte, error) {
 			ResponseHeaderTimeout: 10 * time.Second,
 			ExpectContinueTimeout: 1 * time.Second,
 		}
-
-		// Register a file handler so `file://` works
-		transport.RegisterProtocol("file", http.NewFileTransport(http.Dir("/")))
 
 		// Create the client using our custom transport
 		client = &http.Client{Transport: transport}

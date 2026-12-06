@@ -27,6 +27,7 @@ service_interval: 1h
 - `url_packages`: Optional alternate base URL for package downloads. Defaults to `url`.
 - `local_manifests`: Optional list of local manifest paths processed after remote manifests.
 - `app_data_path`: Working directory for cache, logs, reports, and the service manifest. Defaults to `%ProgramData%\gorilla`.
+  Package downloads enter the cache only after their hash matches. A failed download leaves the previous cached file alone.
   Managed runs write `GorillaReport.json` directly in this directory, including targeted App Catalog installs and removals.
   The file describes the latest run. `InstalledItems` and `UninstalledItems` list completed work. Installs and updates share the install list.
   `Results` includes every requested item, its action, outcome, and any error code. `RunErrorCode` records a repository setup failure.

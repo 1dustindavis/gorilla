@@ -1,8 +1,11 @@
 package service
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
@@ -114,5 +117,22 @@ func TestExecuteCommandInstallWritesManifestAndDoesNotRunInline(t *testing.T) {
 
 	if managedRunCalled {
 		t.Fatalf("expected managed run to be deferred, but it ran inline")
+	}
+}
+
+func TestServiceLocalManifestMalformedInputRemainsIntact(t *testing.T) {
+	cfg := config.Configuration{AppDataPath: t.TempDir()}
+	path := serviceLocalManifestPath(cfg)
+	previous := []byte("managed_installs: [unclosed")
+	if err := os.WriteFile(path, previous, 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := addServiceManagedInstalls(cfg, []string{"New"})
+	if err == nil || !strings.Contains(err.Error(), "unable to parse service local manifest") {
+		t.Fatalf("expected a malformed manifest error, got %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(after, previous) {
+		t.Fatalf("malformed manifest changed: got %q, want %q, error = %v", after, previous, err)
 	}
 }

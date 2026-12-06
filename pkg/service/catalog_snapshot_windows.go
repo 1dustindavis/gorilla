@@ -189,7 +189,7 @@ func persistCatalogSnapshot(cfg config.Configuration, snapshot *optionalCatalogS
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close snapshot candidate: %w", err)
 	}
-	if err := replaceSnapshotFile(tmpPath, path); err != nil {
+	if err := replaceFile(tmpPath, path); err != nil {
 		return fmt.Errorf("replace snapshot: %w", err)
 	}
 	replaced = true

@@ -77,3 +77,17 @@ managed uninstalls in other manifests are unchanged. This automatic migration
 prevents an old UI removal request from repeatedly uninstalling software. If the
 service-owned manifest cannot be read, parsed, or rewritten, startup stops with
 the manifest path, reason for the migration, and underlying filesystem/YAML error.
+
+The service writes and flushes a complete temporary file before replacing the
+local manifest. If the write or replacement fails, the old manifest stays in
+place.
+
+On Windows, the replacement keeps the existing owner, permissions, and explicit
+integrity label. The service account must be able to read and set that metadata
+and replace files in the directory. A manifest symbolic link must point to an
+existing file.
+
+Inherited permissions and protected custom access lists are supported. Gorilla
+rejects a custom access list that still has inheritance enabled because Windows
+may merge inherited entries during replacement. Protect the custom list or
+restore the directory's inherited permissions before retrying.

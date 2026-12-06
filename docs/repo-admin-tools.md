@@ -83,16 +83,20 @@ Before deleting anything permanently, Gorilla moves the cleanup candidates into 
 
 `--apply` is the only option that removes files. Cleanup does not prompt for confirmation, change manifests, create Git commits, or delete unrelated repository files.
 
-## Concurrent operations and recovery
+## Interrupted or overlapping admin work
 
-Catalog builds and cleanup applies take turns using a repository-local `.gorilla-admin.lock` directory. A cleanup apply recalculates its preview while holding the lock and aborts if the plan has changed. Run a fresh preview before retrying. Finish edits, syncs, and other writes to the repository before using either command. The lock coordinates Gorilla admin commands that see the same filesystem, and other tools can still write while it is held.
+Gorilla uses `.gorilla-admin.lock` so only one build or cleanup apply runs at a
+time. Cleanup also recalculates its plan after taking the lock and stops if the
+plan changed. Stop other tools that write to the repository before running
+either command. The lock only coordinates Gorilla commands.
 
-If the process stops abruptly or rollback fails, the repository may retain a lock, a `.gorilla-cleanup-*` staging directory, or a `.catalogs-build-*` directory. Gorilla stops when it finds these paths and preserves them for recovery.
+If a command is interrupted, Gorilla leaves its lock and staging directories in
+place and blocks another admin operation. Recover them before retrying:
 
-1. Verify that every Gorilla admin process using the repository has stopped. Pause other repository writers and copy the leftover directories to a safe location before making changes.
-2. If `catalogs/` is missing, a `.catalogs-build-*-previous` directory may hold the last published catalogs. A `.catalogs-build-*` directory without the `-previous` suffix holds generated output that may be incomplete.
-3. Match `.gorilla-cleanup-*` entries to their original repository-relative paths under `packages-info/`, `packages/`, and `icons/`. If the cleanup never published new catalogs, restore the original files without overwriting newer files. If you can verify that the new catalogs and surviving repository files are complete, the staged files may be leftovers from committed cleanup. When the state is ambiguous or staging is incomplete, recover the repository from a known-good backup or revision.
-4. Once you have verified the recovered repository, move the remaining staging paths out of the repository and remove the empty `.gorilla-admin.lock` directory if present. Run `gorilla admin build`, then review a fresh cleanup preview before applying any cleanup.
+1. Stop all admin commands and other repository writers. Back up any leftover `.gorilla-cleanup-*` and `.catalogs-build-*` directories.
+2. If `catalogs/` is missing, `.catalogs-build-*-previous` may contain the last published catalogs. Treat other `.catalogs-build-*` directories as incomplete.
+3. Restore files from `.gorilla-cleanup-*` only when they will not overwrite newer files. If the state is unclear, restore the repository from a known-good backup or revision.
+4. Move the remaining staging directories out of the repository and remove the empty lock. Run `gorilla admin build`, then review a fresh cleanup preview.
 
 ## Admin binaries for macOS and Linux
 

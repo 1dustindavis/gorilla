@@ -14,7 +14,7 @@ import (
 // verification inside the same serialization boundary as every other managed
 // run. This prevents a queued startup/periodic run from changing catalog state
 // between the requested action and the observation used to classify its result.
-func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action, itemName string, resp CommandResponse) (operationResultPayload, error) {
+func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action, itemName string, resp CommandResponse) (verified operationResultPayload, err error) {
 	runCfg := sr.cfg
 	if resp.RunConfig != nil {
 		runCfg = *resp.RunConfig
@@ -23,6 +23,24 @@ func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action
 	sr.execMutex.Lock()
 	defer sr.execMutex.Unlock()
 
+	var execution installer.Result
+	managedCompleted := false
+	defer func() {
+		if recover() == nil {
+			return
+		}
+		panicErr := logServicePanic("targeted managed operation")
+		if verified.Outcome != "" {
+			// A publication panic cannot erase an already classified result.
+			return
+		}
+		if managedCompleted {
+			verified = verifyManagedItemResultFromDetails(sr.cfg, action, itemName, execution, nil, panicErr)
+			return
+		}
+		err = panicErr
+	}()
+
 	if err := ctx.Err(); err != nil {
 		return operationResultPayload{}, err
 	}
@@ -30,7 +48,6 @@ func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action
 		return operationResultPayload{}, fmt.Errorf("reconcile service-managed installs before requested run: %w", err)
 	}
 
-	var execution installer.Result
 	var details []optionalItemDetails
 	var detailsErr error
 	trigger := catalogSnapshotTargetedInstall
@@ -41,6 +58,7 @@ func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action
 			return operationResultPayload{}, err
 		}
 		execution = result.Execution
+		managedCompleted = true
 		if action == actionInstallItem {
 			// Install executes against persistent service configuration, so its
 			// prepared repository state is safe to reuse. Projection still performs
@@ -57,6 +75,7 @@ func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action
 		if _, err := sr.managedRun(runCfg); err != nil {
 			return operationResultPayload{}, err
 		}
+		managedCompleted = true
 		// Fallback full runs may receive operation-scoped RunConfig. Reproject from
 		// persistent configuration instead of trusting the returned prepared state.
 		if action == actionRemoveItem {
@@ -65,14 +84,13 @@ func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action
 		details, detailsErr = getOptionalItemDetails(sr.cfg)
 	}
 
-	verified := verifyManagedItemResultFromDetails(sr.cfg, action, itemName, execution, details, detailsErr)
+	verified = verifyManagedItemResultFromDetails(sr.cfg, action, itemName, execution, details, detailsErr)
 	if detailsErr != nil {
 		gorillalog.Warn("catalog projection failed:", "trigger=", trigger, "error=", detailsErr)
 		return verified, nil
 	}
 	if err := sr.publishCatalogSnapshot(details, sr.cfg, trigger); err != nil {
-		// The in-memory candidate was already published; only persistence failed.
-		gorillalog.Warn("catalog snapshot persistence failed after targeted operation:", err)
+		gorillalog.Warn("catalog snapshot publication failed after targeted operation:", err)
 	}
 	return verified, nil
 }

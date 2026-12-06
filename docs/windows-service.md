@@ -17,6 +17,16 @@ Set another interval with Go duration syntax:
 service_interval: 30m
 ```
 
+The service opens its named pipe before reporting that it is running. If the
+listener later fails, the service logs the error and stops cleanly. Startup and
+scheduled failures include the trigger and failure stage. HTTP warnings do not
+include repository URLs.
+
+If a targeted action stops unexpectedly, Gorilla marks the operation as failed
+and releases the managed execution lock. A verification failure does not hide
+an earlier installer failure. A failed refresh keeps the previous catalog
+snapshot, and an icon failure affects only that icon.
+
 ## Official installation
 
 The versioned `gorilla-<version>.msix` release artifact installs App Catalog and registers the automatic Gorilla service.

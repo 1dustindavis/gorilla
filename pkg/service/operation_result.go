@@ -28,6 +28,11 @@ func verifyManagedItemResultFromDetails(
 	details []optionalItemDetails,
 	detailsErr error,
 ) operationResultPayload {
+	// An explicit execution failure takes precedence over any verification
+	// failure and does not require reading additional state.
+	if execution.Outcome == installer.OutcomeFailed {
+		return executionFailureResult(execution)
+	}
 	if detailsErr != nil {
 		return operationResultPayload{
 			Outcome:    appcatalog.Unverified,
@@ -41,17 +46,21 @@ func verifyManagedItemResultFromDetails(
 	return classifyOperationResult(action, itemName, execution, item.Contract, found, selection, selectionErr)
 }
 
+func executionFailureResult(execution installer.Result) operationResultPayload {
+	detail := execution.ErrorCode
+	if detail == "" {
+		detail = "execution_failed"
+	}
+	message := execution.Message
+	if message == "" {
+		message = "Requested work failed"
+	}
+	return operationResultPayload{Outcome: appcatalog.Failed, Code: "execution_failed", DetailCode: detail, Message: message}
+}
+
 func classifyOperationResult(action, itemName string, execution installer.Result, item appcatalog.Item, itemFound bool, selection manifest.Item, selectionErr error) operationResultPayload {
 	if execution.Outcome == installer.OutcomeFailed {
-		detail := execution.ErrorCode
-		if detail == "" {
-			detail = "execution_failed"
-		}
-		message := execution.Message
-		if message == "" {
-			message = "Requested work failed"
-		}
-		return operationResultPayload{Outcome: appcatalog.Failed, Code: "execution_failed", DetailCode: detail, Message: message}
+		return executionFailureResult(execution)
 	}
 
 	if !itemFound {

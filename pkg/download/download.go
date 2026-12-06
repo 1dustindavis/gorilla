@@ -63,10 +63,24 @@ func File(file string, url string) error {
 	return nil
 }
 
+// StatusError reports an unsuccessful repository HTTP response.
+type StatusError struct {
+	StatusCode int
+	requestURL string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("%s : Download status code: %d", e.requestURL, e.StatusCode)
+}
+
 // Get downloads a url and returns the body
 // Timeout is 10 seconds
 // Will only write to disk if http status code is 2XX
 func Get(url string) ([]byte, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
 
 	// Declare the http client
 	var client *http.Client
@@ -128,12 +142,6 @@ func Get(url string) ([]byte, error) {
 		client = &http.Client{Transport: transport}
 	}
 
-	// Build the request
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		gorillalog.Warn("Unable to request url:", url, err)
-	}
-
 	// If we have a user and pass, configure basic auth
 	if downloadCfg.AuthUser != "" && downloadCfg.AuthPass != "" {
 		req.SetBasicAuth(downloadCfg.AuthUser, downloadCfg.AuthPass)
@@ -150,7 +158,7 @@ func Get(url string) ([]byte, error) {
 
 	// Check that the request was successful
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("%s : Download status code: %d", url, resp.StatusCode)
+		return nil, &StatusError{StatusCode: resp.StatusCode, requestURL: url}
 	}
 
 	// Copy the download to a a buffer

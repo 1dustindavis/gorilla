@@ -12,6 +12,7 @@ import (
 
 	"github.com/1dustindavis/gorilla/pkg/appcatalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
+	"github.com/1dustindavis/gorilla/pkg/download"
 	"github.com/1dustindavis/gorilla/pkg/managedrun"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 	"go.yaml.in/yaml/v4"
@@ -287,6 +288,8 @@ func reconcileServiceManagedInstalls(cfg config.Configuration) error {
 	if err != nil || len(selection.Installs) == 0 {
 		return err
 	}
+	// Reconciliation can be the first repository access after service startup.
+	download.SetConfig(cfg)
 	manifests, _, err := manifestGet(cfg)
 	if err != nil {
 		return fmt.Errorf("retrieve manifests: %w", err)

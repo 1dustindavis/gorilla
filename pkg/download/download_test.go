@@ -418,3 +418,15 @@ func TestIfNeededInvalid(t *testing.T) {
 	}
 
 }
+
+func TestGetReturnsInvalidRequestErrorWithBasicAuth(t *testing.T) {
+	original := downloadCfg
+	t.Cleanup(func() { downloadCfg = original })
+	downloadCfg.AuthUser = "configured-user"
+	downloadCfg.AuthPass = "configured-password"
+
+	contents, err := Get("https://repository.example/%zz")
+	if err == nil || !strings.Contains(err.Error(), "invalid URL escape") || contents != nil {
+		t.Fatalf("malformed URL returned contents=%q error=%v", contents, err)
+	}
+}

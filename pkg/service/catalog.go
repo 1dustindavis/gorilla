@@ -231,18 +231,7 @@ func resolveOptionalIcons(cfg config.Configuration, details []optionalItemDetail
 		go func() {
 			defer wg.Done()
 			for index := range jobs {
-				source := strings.TrimSpace(details[index].iconSource)
-				if source == "" {
-					continue
-				}
-				resolved, err := iconResolve(cfg.URL, cfg.CachePath, source)
-				if err != nil {
-					// Do not log downloader errors here: they may include an authenticated
-					// repository URL. The source path is enough to identify the asset.
-					gorillalog.Debug("Unable to resolve App Catalog icon:", source)
-					continue
-				}
-				details[index].Contract.IconPath = resolved
+				details[index].Contract.IconPath = resolveOptionalIcon(cfg, strings.TrimSpace(details[index].iconSource))
 			}
 		}()
 	}
@@ -253,6 +242,23 @@ func resolveOptionalIcons(cfg config.Configuration, details []optionalItemDetail
 	}
 	close(jobs)
 	wg.Wait()
+}
+
+// Recover per asset so one failed resolver cannot terminate a worker or leave
+// the producer blocked sending remaining jobs.
+func resolveOptionalIcon(cfg config.Configuration, source string) (iconPath string) {
+	defer func() {
+		if recover() != nil {
+			logServicePanic("App Catalog icon resolution")
+		}
+	}()
+	resolved, err := iconResolve(cfg.URL, cfg.CachePath, source)
+	if err != nil {
+		// Resolver errors may include an authenticated repository URL.
+		gorillalog.Debug("Unable to resolve App Catalog icon:", source)
+		return ""
+	}
+	return resolved
 }
 
 func administratorRequirements(cfg config.Configuration, manifests []manifest.Item, selection manifest.Item) (map[string]int, map[string]int) {

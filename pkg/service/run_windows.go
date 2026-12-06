@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"runtime/debug"
 	"sort"
@@ -16,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
+	"github.com/1dustindavis/gorilla/pkg/download"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	managed "github.com/1dustindavis/gorilla/pkg/managedrun"
 	"golang.org/x/sys/windows"
@@ -23,8 +25,9 @@ import (
 )
 
 type queuedCommand struct {
-	cmd    Command
-	result chan queuedResult
+	cmd             Command
+	result          chan queuedResult
+	scheduleTrigger string
 }
 
 type queuedResult struct {
@@ -48,6 +51,7 @@ type serviceRunner struct {
 	catalogSignal      chan struct{}
 	pipeListenerMu     sync.Mutex
 	pipeListenerHandle windows.Handle
+	pipeFailure        chan error
 	activeConnMu       sync.Mutex
 	activeConns        map[windows.Handle]struct{}
 	operationsMu       sync.Mutex
@@ -86,6 +90,7 @@ func newServiceRunner(cfg config.Configuration, managedRun managed.RunFunc, mana
 		queue:              make(chan queuedCommand),
 		handlerSem:         make(chan struct{}, maxConcurrentPipeHandlers),
 		catalogSignal:      make(chan struct{}, 1),
+		pipeFailure:        make(chan error, 1),
 		catalogRefresh:     catalogRefreshState{Status: catalogRefreshIdle},
 		activeConns:        make(map[windows.Handle]struct{}),
 		operations:         make(map[string]*trackedOperation),
@@ -97,13 +102,15 @@ func newServiceRunner(cfg config.Configuration, managedRun managed.RunFunc, mana
 	return runner
 }
 
-func (sr *serviceRunner) start(ctx context.Context) error {
+func (sr *serviceRunner) start(ctx context.Context) (startErr error) {
 	if err := gorillalog.NewLog(sr.cfg); err != nil {
-		return fmt.Errorf("initialize logger: %w", err)
+		startErr = fmt.Errorf("initialize logger: %w", err)
+		gorillalog.Warn("failed to start service runner:", startErr)
+		return startErr
 	}
-	started := false
 	defer func() {
-		if !started {
+		if startErr != nil {
+			gorillalog.Warn("failed to start service runner:", startErr)
 			gorillalog.Close()
 		}
 	}()
@@ -118,8 +125,19 @@ func (sr *serviceRunner) start(ctx context.Context) error {
 	sr.loadPersistedCatalogSnapshot()
 
 	interval, err := time.ParseDuration(sr.cfg.ServiceInterval)
-	if err != nil || interval <= 0 {
+	if err != nil {
 		return fmt.Errorf("invalid service interval %q: %w", sr.cfg.ServiceInterval, err)
+	}
+	if interval <= 0 {
+		return fmt.Errorf("invalid service interval %q: duration must be positive", sr.cfg.ServiceInterval)
+	}
+
+	// Create the first listener before telling the Service Control Manager that
+	// IPC is ready. Later listener failures are handed back to the service loop.
+	pipePath := servicePipePath(sr.cfg.ServicePipeName)
+	firstListener, err := createNamedPipe(pipePath)
+	if err != nil {
+		return fmt.Errorf("create service named pipe: %w", err)
 	}
 
 	sr.wg.Add(1)
@@ -136,10 +154,7 @@ func (sr *serviceRunner) start(ctx context.Context) error {
 			case <-ctx.Done():
 				return
 			case queued := <-sr.queue:
-				sr.execMutex.Lock()
-				resp, err := sr.executeCommandSafe(queued.cmd)
-				sr.execMutex.Unlock()
-				queued.result <- queuedResult{resp: resp, err: err}
+				queued.result <- sr.executeQueuedCommand(queued)
 			}
 		}
 	}()
@@ -150,13 +165,13 @@ func (sr *serviceRunner) start(ctx context.Context) error {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 
-		_, _ = sr.submit(ctx, Command{Action: "run"})
+		sr.submitScheduledRun(ctx, "startup")
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				_, _ = sr.submit(ctx, Command{Action: "run"})
+				sr.submitScheduledRun(ctx, "periodic")
 			}
 		}
 	}()
@@ -164,23 +179,58 @@ func (sr *serviceRunner) start(ctx context.Context) error {
 	sr.wg.Add(1)
 	go func() {
 		defer sr.wg.Done()
-		err := sr.serveNamedPipe(ctx)
-		if err != nil && !errors.Is(err, context.Canceled) {
-			gorillalog.Warn("service named pipe endpoint failed:", err)
-		}
+		sr.runPipeEndpoint(ctx, pipePath, firstListener)
 	}()
 
-	started = true
 	return nil
+}
+
+func (sr *serviceRunner) submitScheduledRun(ctx context.Context, trigger string) {
+	// The execution owner logs errors while the run's logger configuration is
+	// still active. A canceled submission has no convergence failure to log.
+	_, _ = sr.submitQueued(ctx, queuedCommand{cmd: Command{Action: actionRun}, scheduleTrigger: trigger})
+}
+
+func (sr *serviceRunner) executeQueuedCommand(queued queuedCommand) queuedResult {
+	sr.execMutex.Lock()
+	defer sr.execMutex.Unlock()
+
+	resp, err := sr.executeCommandSafe(queued.cmd)
+	if err != nil && queued.scheduleTrigger != "" {
+		stage := "command"
+		var runErr *serviceManagedRunError
+		if errors.As(err, &runErr) {
+			stage = runErr.stage
+		}
+		gorillalog.Warn("service managed run failed:", "trigger=", queued.scheduleTrigger, "stage=", stage, scheduledRunFailureReason(err))
+	}
+	return queuedResult{resp: resp, err: err}
+}
+
+// Underlying errors may include authenticated repository URLs. Select only
+// known diagnostic fields for the scheduled run log.
+func scheduledRunFailureReason(err error) string {
+	var responseErr *download.StatusError
+	var requestErr *url.Error
+	switch {
+	case errors.As(err, &responseErr):
+		return fmt.Sprintf("repository HTTP status %d", responseErr.StatusCode)
+	case errors.As(err, &requestErr):
+		return fmt.Sprintf("repository request failed (%T)", requestErr.Err)
+	case errors.Is(err, os.ErrPermission):
+		return "permission denied"
+	case errors.Is(err, os.ErrNotExist):
+		return "required file not found"
+	default:
+		return "managed convergence returned an error"
+	}
 }
 
 func (sr *serviceRunner) executeCommandSafe(cmd Command) (resp CommandResponse, err error) {
 	defer func() {
-		if recovered := recover(); recovered != nil {
-			gorillalog.Warn("panic during service command execution:", recovered)
-			gorillalog.Warn(string(debug.Stack()))
+		if recover() != nil {
 			resp = CommandResponse{}
-			err = fmt.Errorf("internal service panic while executing action %q", cmd.Action)
+			err = logServicePanic(fmt.Sprintf("command execution (%s)", cmd.Action))
 		}
 	}()
 
@@ -211,17 +261,21 @@ func (sr *serviceRunner) stop(ctx context.Context) {
 }
 
 func (sr *serviceRunner) submit(ctx context.Context, cmd Command) (CommandResponse, error) {
-	result := make(chan queuedResult, 1)
+	return sr.submitQueued(ctx, queuedCommand{cmd: cmd})
+}
+
+func (sr *serviceRunner) submitQueued(ctx context.Context, queued queuedCommand) (CommandResponse, error) {
+	queued.result = make(chan queuedResult, 1)
 	select {
 	case <-ctx.Done():
 		return CommandResponse{}, ctx.Err()
-	case sr.queue <- queuedCommand{cmd: cmd, result: result}:
+	case sr.queue <- queued:
 	}
 
 	select {
 	case <-ctx.Done():
 		return CommandResponse{}, ctx.Err()
-	case out := <-result:
+	case out := <-queued.result:
 		return out.resp, out.err
 	}
 }
@@ -243,26 +297,43 @@ func writeErrorEnvelope(file *os.File, requestID, operation, operationID, code, 
 	}
 }
 
-func (sr *serviceRunner) serveNamedPipe(ctx context.Context) error {
-	pipePath := servicePipePath(sr.cfg.ServicePipeName)
+// runPipeEndpoint reports terminal failures to the service loop. The channel
+// holds one error so shutdown can join the listener even if SCM has stopped.
+func (sr *serviceRunner) runPipeEndpoint(ctx context.Context, pipePath string, firstListener windows.Handle) {
+	if err := sr.serveNamedPipe(ctx, pipePath, firstListener); err != nil && ctx.Err() == nil {
+		sr.pipeFailure <- err
+	}
+}
 
+func (sr *serviceRunner) serveNamedPipe(ctx context.Context, pipePath string, firstListener windows.Handle) error {
 	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
+		if err := ctx.Err(); err != nil {
+			if firstListener != 0 {
+				_ = windows.CloseHandle(firstListener)
+			}
+			return err
 		}
 
-		handle, err := createNamedPipe(pipePath)
-		if err != nil {
-			return fmt.Errorf("create pipe: %w", err)
+		handle := firstListener
+		firstListener = 0
+		if handle == 0 {
+			var err error
+			handle, err = createNamedPipe(pipePath)
+			if err != nil {
+				return fmt.Errorf("create pipe: %w", err)
+			}
 		}
 
 		sr.pipeListenerMu.Lock()
+		if err := ctx.Err(); err != nil {
+			sr.pipeListenerMu.Unlock()
+			_ = windows.CloseHandle(handle)
+			return err
+		}
 		sr.pipeListenerHandle = handle
 		sr.pipeListenerMu.Unlock()
 
-		err = windows.ConnectNamedPipe(handle, nil)
+		err := windows.ConnectNamedPipe(handle, nil)
 		if err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
 			if sr.takeListenerPipe(handle) {
 				_ = windows.CloseHandle(handle)
@@ -285,13 +356,13 @@ func (sr *serviceRunner) serveNamedPipe(ctx context.Context) error {
 			}
 			return errors.New("named pipe listener handle ownership was lost unexpectedly")
 		}
-		if ctx.Err() != nil {
-			_ = windows.CloseHandle(handle)
-			return ctx.Err()
-		}
 		select {
 		case sr.handlerSem <- struct{}{}:
-			sr.trackActiveConnection(handle)
+			if err := sr.trackActiveConnection(ctx, handle); err != nil {
+				<-sr.handlerSem
+				_ = windows.CloseHandle(handle)
+				return err
+			}
 			sr.wg.Add(1)
 			go func(connectedHandle windows.Handle) {
 				defer sr.wg.Done()
@@ -305,6 +376,11 @@ func (sr *serviceRunner) serveNamedPipe(ctx context.Context) error {
 				_ = file.Close()
 			}(handle)
 		default:
+			// The listener owns the overload response and this handle.
+			if err := ctx.Err(); err != nil {
+				_ = windows.CloseHandle(handle)
+				return err
+			}
 			file := os.NewFile(uintptr(handle), pipePath)
 			writeErrorEnvelope(file, "", actionStreamOperationStatus, "", "server_busy", "service is busy; retry shortly")
 			sr.flushAndDisconnectNamedPipe(handle)
@@ -812,10 +888,14 @@ func (sr *serviceRunner) closeListenerPipe() {
 	}
 }
 
-func (sr *serviceRunner) trackActiveConnection(handle windows.Handle) {
+func (sr *serviceRunner) trackActiveConnection(ctx context.Context, handle windows.Handle) error {
 	sr.activeConnMu.Lock()
 	defer sr.activeConnMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	sr.activeConns[handle] = struct{}{}
+	return nil
 }
 
 func (sr *serviceRunner) untrackActiveConnection(handle windows.Handle) {
@@ -839,40 +919,49 @@ type gorillaWindowsService struct {
 }
 
 func (g *gorillaWindowsService) Execute(_ []string, requests <-chan svc.ChangeRequest, changes chan<- svc.Status) (bool, uint32) {
+	return newServiceRunner(g.cfg, g.managedRun, g.managedItemRun).runService(requests, changes)
+}
+
+func (sr *serviceRunner) runService(requests <-chan svc.ChangeRequest, changes chan<- svc.Status) (bool, uint32) {
 	const accepted = svc.AcceptStop | svc.AcceptShutdown
 	changes <- svc.Status{State: svc.StartPending}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	runner := newServiceRunner(g.cfg, g.managedRun, g.managedItemRun)
-	if err := runner.start(ctx); err != nil {
-		gorillalog.Warn("failed to start service runner:", err)
+	if err := sr.start(ctx); err != nil {
 		return false, 1
 	}
 
 	changes <- svc.Status{State: svc.Running, Accepts: accepted}
 
-	for req := range requests {
-		switch req.Cmd {
-		case svc.Interrogate:
-			changes <- req.CurrentStatus
-		case svc.Stop, svc.Shutdown:
-			changes <- svc.Status{State: svc.StopPending}
-			cancel()
-			stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
-			runner.stop(stopCtx)
-			stopCancel()
-			return false, 0
-		default:
+	var exitCode uint32
+serviceLoop:
+	for {
+		select {
+		case err := <-sr.pipeFailure:
+			gorillalog.Warn("service named pipe endpoint failed:", err)
+			exitCode = 1
+			break serviceLoop
+		case req, ok := <-requests:
+			if !ok {
+				break serviceLoop
+			}
+			switch req.Cmd {
+			case svc.Interrogate:
+				changes <- req.CurrentStatus
+			case svc.Stop, svc.Shutdown:
+				break serviceLoop
+			}
 		}
 	}
 
+	changes <- svc.Status{State: svc.StopPending}
 	cancel()
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	runner.stop(stopCtx)
-	stopCancel()
-	return false, 0
+	defer stopCancel()
+	sr.stop(stopCtx)
+	return false, exitCode
 }
 
 func Run(cfg config.Configuration, managedRun managed.RunFunc, managedItemRuns ...managed.ItemRunFunc) error {

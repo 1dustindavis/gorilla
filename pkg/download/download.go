@@ -35,33 +35,7 @@ func File(file string, url string) error {
 	// Get the absolute file path
 	_, fileName := path.Split(url)
 	absPath := filepath.Join(file, fileName)
-
-	// Create the directory
-	err := os.MkdirAll(filepath.Clean(file), 0755)
-	if err != nil {
-		gorillalog.Warn("Unable to make filepath:", file, err)
-	}
-
-	// Create the file
-	f, err := os.Create(filepath.Clean(absPath))
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	// get the content at the provided url
-	responseBody, err := Get(url)
-	if err != nil {
-		return err
-	}
-
-	// Write the responseBody to the file we opened
-	_, err = f.Write(responseBody)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return downloadToFile(filepath.Clean(absPath), url, "", false)
 }
 
 // StatusError reports an unsuccessful repository HTTP response.
@@ -75,9 +49,23 @@ func (e *StatusError) Error() string {
 }
 
 // Get downloads a url and returns the body
-// Timeout is 10 seconds
+// Connection setup and response headers have 10-second timeouts.
 // Will only write to disk if http status code is 2XX
 func Get(url string) ([]byte, error) {
+	body, err := openDownload(url)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+
+	responseBody, err := io.ReadAll(body)
+	if err != nil {
+		return nil, err
+	}
+	return responseBody, nil
+}
+
+func openDownload(url string) (io.ReadCloser, error) {
 	parsedURL, err := neturl.Parse(url)
 	if err != nil {
 		return nil, err
@@ -87,7 +75,7 @@ func Get(url string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		return os.ReadFile(filePath)
+		return os.Open(filePath)
 	}
 
 	req, err := http.NewRequest(http.MethodGet, url, nil)
@@ -163,20 +151,13 @@ func Get(url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 
 	// Check that the request was successful
 	if resp.StatusCode != 200 {
+		_ = resp.Body.Close()
 		return nil, &StatusError{StatusCode: resp.StatusCode, requestURL: url}
 	}
-
-	// Copy the download to a a buffer
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	return responseBody, nil
+	return resp.Body, nil
 }
 
 // Verify compares a provided hash to the actual hash of a file
@@ -203,7 +184,7 @@ func Verify(file string, sha string) bool {
 // IfNeeded takes the same values as Download plus a hash as a string
 // It will check if the file already exists, by comparing the hash
 // If the hash does not match, it will attempt to download the file
-// Once downloaded it will attempt to verify the hash again
+// A needed download is published only after its hash matches.
 func IfNeeded(absFile string, url string, hash string) bool {
 	// If the file exists, check the hash
 	var verified = false
@@ -213,15 +194,13 @@ func IfNeeded(absFile string, url string, hash string) bool {
 
 	// If hash failed, download the installer
 	if !verified {
-		absPath, _ := filepath.Split(absFile)
-		gorillalog.Info("Downloading", url, "to", absPath)
-		// Download the installer
-		err := File(absPath, url)
+		gorillalog.Info("Downloading", url, "to", absFile)
+		err := downloadToFile(absFile, url, hash, true)
 		if err != nil {
 			gorillalog.Warn("Unable to retrieve package:", url, err)
 			return verified
 		}
-		verified = Verify(absFile, hash)
+		verified = true
 	}
 
 	// return the status of verified

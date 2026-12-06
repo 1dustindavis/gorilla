@@ -117,6 +117,32 @@ func TestManifests(t *testing.T) {
 	}
 }
 
+func TestManifestsDeduplicatesWithinEachActionInFirstSeenOrder(t *testing.T) {
+	manifests := []manifest.Item{
+		{
+			Installs:   []string{"Shared", "InstallOnly", "Shared"},
+			Uninstalls: []string{"Shared", "RemoveOnly", "Shared"},
+			Updates:    []string{"UpdateOnly", "Shared", "UpdateOnly"},
+		},
+		{
+			Installs:   []string{"InstallOnly", "LastInstall"},
+			Uninstalls: []string{"RemoveOnly", "LastRemove"},
+			Updates:    []string{"Shared", "LastUpdate"},
+		},
+	}
+
+	installs, uninstalls, updates := Manifests(manifests)
+	if want := []string{"Shared", "InstallOnly", "LastInstall"}; !reflect.DeepEqual(installs, want) {
+		t.Fatalf("installs = %v, want %v", installs, want)
+	}
+	if want := []string{"Shared", "RemoveOnly", "LastRemove"}; !reflect.DeepEqual(uninstalls, want) {
+		t.Fatalf("uninstalls = %v, want %v", uninstalls, want)
+	}
+	if want := []string{"UpdateOnly", "Shared", "LastUpdate"}; !reflect.DeepEqual(updates, want) {
+		t.Fatalf("updates = %v, want %v", updates, want)
+	}
+}
+
 func TestFirstItemInvalidReturnsFalse(t *testing.T) {
 	for _, name := range []string{"MissingInstallerType", "MissingInstallerLocation", "DoesNotExist"} {
 		if _, ok := firstItem(name, testCatalogs); ok {

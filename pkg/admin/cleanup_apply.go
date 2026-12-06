@@ -6,12 +6,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 )
 
 var (
-	cleanupBuildCatalogs = BuildCatalogs
+	cleanupBuildCatalogs = buildCatalogs
 	cleanupLstat         = os.Lstat
 	cleanupMkdirAll      = os.MkdirAll
 	cleanupMkdirTemp     = os.MkdirTemp
@@ -47,22 +48,52 @@ type stagedCleanupCandidate struct {
 	StagedPath string
 }
 
-// ApplyCleanup validates and applies an already-created cleanup plan. It does
-// not perform reachability or retention classification; PlanCleanup remains the
-// source of truth for those decisions.
-func ApplyCleanup(plan CleanupPlan) (CleanupResult, error) {
+// ApplyCleanup validates and applies a plan after confirming that current
+// repository contents still yield the reviewed plan.
+func ApplyCleanup(plan CleanupPlan) (result CleanupResult, err error) {
 	if plan.RepoPath == "" {
 		return CleanupResult{}, fmt.Errorf("cleanup plan repository path is required")
 	}
+	repoPath, err := filepath.Abs(plan.RepoPath)
+	if err != nil {
+		return CleanupResult{}, fmt.Errorf("resolve repository path: %w", err)
+	}
+	plan.RepoPath = repoPath
+	if err := validateCleanupRoot(repoPath); err != nil {
+		return CleanupResult{}, err
+	}
+	unlock, err := lockRepository(repoPath)
+	if err != nil {
+		return CleanupResult{}, err
+	}
+	defer func() {
+		if unlockErr := unlock(); unlockErr != nil {
+			if err == nil && result.PackageInfoRemoved+result.AssetsRemoved > 0 {
+				unlockErr = fmt.Errorf("cleanup was applied: %w", unlockErr)
+			}
+			err = errors.Join(err, unlockErr)
+		}
+	}()
+	if err := checkRepositoryAdminState(repoPath, true); err != nil {
+		return CleanupResult{}, err
+	}
+
 	candidates, err := validateCleanupPlan(plan)
 	if err != nil {
 		return CleanupResult{}, err
+	}
+	currentPlan, err := planCleanup(repoPath, CleanupOptions{Keep: plan.Keep})
+	if err != nil {
+		return CleanupResult{}, fmt.Errorf("revalidate cleanup plan: %w", err)
+	}
+	if !reflect.DeepEqual(plan, currentPlan) {
+		return CleanupResult{}, fmt.Errorf("cleanup plan no longer matches repository %s; review a fresh cleanup preview", repoPath)
 	}
 	if len(candidates) == 0 {
 		return CleanupResult{}, nil
 	}
 
-	stagingPath, err := cleanupMkdirTemp(plan.RepoPath, ".gorilla-cleanup-*")
+	stagingPath, err := cleanupMkdirTemp(repoPath, cleanupStagePrefix+"*")
 	if err != nil {
 		return CleanupResult{}, fmt.Errorf("create cleanup staging directory: %w", err)
 	}
@@ -92,7 +123,7 @@ func ApplyCleanup(plan CleanupPlan) (CleanupResult, error) {
 		return CleanupResult{}, rollbackCleanup(moved, stagingPath, fmt.Errorf("rebuild catalogs: %w", buildErr))
 	}
 
-	result := cleanupResultForCandidates(candidates)
+	result = cleanupResultForCandidates(candidates)
 	result.CatalogsGenerated = buildResult.Catalogs
 
 	if err := cleanupRemoveAll(stagingPath); err != nil {
@@ -135,16 +166,19 @@ func cleanupResultForCandidates(candidates []cleanupCandidate) CleanupResult {
 	return result
 }
 
-func validateCleanupPlan(plan CleanupPlan) ([]cleanupCandidate, error) {
-	repoPath := plan.RepoPath
-
+func validateCleanupRoot(repoPath string) error {
 	repoInfo, err := cleanupLstat(repoPath)
 	if err != nil {
-		return nil, fmt.Errorf("inspect repository root %s: %w", repoPath, err)
+		return fmt.Errorf("inspect repository root %s: %w", repoPath, err)
 	}
 	if repoInfo.Mode()&os.ModeSymlink != 0 || !repoInfo.IsDir() {
-		return nil, fmt.Errorf("repository root %s must be a real directory", repoPath)
+		return fmt.Errorf("repository root %s must be a real directory", repoPath)
 	}
+	return nil
+}
+
+func validateCleanupPlan(plan CleanupPlan) ([]cleanupCandidate, error) {
+	repoPath := plan.RepoPath
 
 	var raw []struct {
 		path string
@@ -267,6 +301,13 @@ func rollbackCleanup(moved []stagedCleanupCandidate, stagingPath string, origina
 	var rollbackErrs []error
 	for i := len(moved) - 1; i >= 0; i-- {
 		candidate := moved[i]
+		if _, err := cleanupLstat(candidate.FullPath); err == nil {
+			rollbackErrs = append(rollbackErrs, fmt.Errorf("restore %s: destination already exists", candidate.Relative))
+			continue
+		} else if !errors.Is(err, os.ErrNotExist) {
+			rollbackErrs = append(rollbackErrs, fmt.Errorf("inspect restore destination %s: %w", candidate.Relative, err))
+			continue
+		}
 		if err := cleanupMkdirAll(filepath.Dir(candidate.FullPath), 0755); err != nil {
 			rollbackErrs = append(rollbackErrs, fmt.Errorf("recreate parent for %s: %w", candidate.Relative, err))
 			continue

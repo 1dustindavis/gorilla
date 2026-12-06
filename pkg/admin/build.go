@@ -40,7 +40,28 @@ func catalogBuildWasCommitted(err error) bool {
 
 // BuildCatalogs validates all package-info records, selects the newest version
 // of each catalog item, then replaces generated catalogs.
-func BuildCatalogs(repoPath string) (BuildResult, error) {
+func BuildCatalogs(repoPath string) (result BuildResult, err error) {
+	unlock, err := lockRepository(repoPath)
+	if err != nil {
+		return BuildResult{}, err
+	}
+	defer func() {
+		if unlockErr := unlock(); unlockErr != nil {
+			if err == nil {
+				err = &catalogBuildError{err: fmt.Errorf("catalogs were published, but lock finalization failed: %w", unlockErr), committed: true}
+				return
+			}
+			err = errors.Join(err, unlockErr)
+		}
+	}()
+	if err := checkRepositoryAdminState(repoPath, true); err != nil {
+		return BuildResult{}, err
+	}
+	return buildCatalogs(repoPath)
+}
+
+// buildCatalogs runs while its caller holds the repository administration lock.
+func buildCatalogs(repoPath string) (BuildResult, error) {
 	records, err := loadPackageInfo(repoPath)
 	if err != nil {
 		return BuildResult{}, err
@@ -88,13 +109,20 @@ func BuildCatalogs(repoPath string) (BuildResult, error) {
 	return result, nil
 }
 
-func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string][]byte) error {
+func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string][]byte) (err error) {
 	catalogsPath := filepath.Join(repoPath, "catalogs")
-	tempPath, err := adminMkdirTemp(repoPath, ".catalogs-build-*")
+	tempPath, err := adminMkdirTemp(repoPath, catalogBuildPrefix+"*")
 	if err != nil {
 		return fmt.Errorf("create temporary catalogs directory: %w", err)
 	}
-	defer adminRemoveAll(tempPath)
+	defer func() {
+		if tempPath == "" {
+			return
+		}
+		if cleanupErr := adminRemoveAll(tempPath); cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("remove staged catalog directory at %s: %w", tempPath, cleanupErr))
+		}
+	}()
 
 	for _, catalogName := range catalogNames {
 		catalogPath, err := catalogOutputPath(tempPath, catalogName)
@@ -120,16 +148,17 @@ func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string]
 	if err := adminRename(tempPath, catalogsPath); err != nil {
 		if hadExisting {
 			if restoreErr := adminRename(backupPath, catalogsPath); restoreErr != nil {
-				return fmt.Errorf("activate generated catalogs: %w; restore previous catalogs: %v", err, restoreErr)
+				return fmt.Errorf("activate generated catalogs: %w; restore previous catalogs from %s: %v", err, backupPath, restoreErr)
 			}
 		}
 		return fmt.Errorf("activate generated catalogs: %w", err)
 	}
+	tempPath = ""
 
 	if hadExisting {
 		if err := adminRemoveAll(backupPath); err != nil {
 			return &catalogBuildError{
-				err:       fmt.Errorf("remove previous catalogs backup: %w", err),
+				err:       fmt.Errorf("remove previous catalogs backup at %s: %w", backupPath, err),
 				committed: true,
 			}
 		}

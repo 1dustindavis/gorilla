@@ -83,6 +83,21 @@ Before deleting anything permanently, Gorilla moves the cleanup candidates into 
 
 `--apply` is the only option that removes files. Cleanup does not prompt for confirmation, change manifests, create Git commits, or delete unrelated repository files.
 
+## Interrupted or overlapping admin work
+
+Gorilla uses `.gorilla-admin.lock` so only one build or cleanup apply runs at a
+time. Cleanup also recalculates its plan after taking the lock and stops if the
+plan changed. Stop other tools that write to the repository before running
+either command. The lock only coordinates Gorilla commands.
+
+If a command is interrupted, Gorilla leaves its lock and staging directories in
+place and blocks another admin operation. Recover them before retrying:
+
+1. Stop all admin commands and other repository writers. Back up any leftover `.gorilla-cleanup-*` and `.catalogs-build-*` directories.
+2. If `catalogs/` is missing, `.catalogs-build-*-previous` may contain the last published catalogs. Treat other `.catalogs-build-*` directories as incomplete.
+3. Restore files from `.gorilla-cleanup-*` only when they will not overwrite newer files. If the state is unclear, restore the repository from a known-good backup or revision.
+4. Move the remaining staging directories out of the repository and remove the empty lock. Run `gorilla admin build`, then review a fresh cleanup preview.
+
 ## Admin binaries for macOS and Linux
 
 Gorilla releases include repository-admin binaries for macOS and Linux. Download the appropriate `gorilla-admin-<version>-<os>-<arch>` file from [GitHub Releases](https://github.com/1dustindavis/gorilla/releases).

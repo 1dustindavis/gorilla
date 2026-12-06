@@ -30,6 +30,13 @@ public sealed partial class CatalogIcon : UserControl
         new PropertyMetadata(null, OnIconPathChanged)
     );
 
+    public static readonly DependencyProperty IconRevisionProperty = DependencyProperty.Register(
+        nameof(IconRevision),
+        typeof(int),
+        typeof(CatalogIcon),
+        new PropertyMetadata(0, OnIconRevisionChanged)
+    );
+
     public static readonly DependencyProperty IconSizeProperty = DependencyProperty.Register(
         nameof(IconSize),
         typeof(double),
@@ -41,6 +48,12 @@ public sealed partial class CatalogIcon : UserControl
     {
         get => (string?)GetValue(IconPathProperty);
         set => SetValue(IconPathProperty, value);
+    }
+
+    public int IconRevision
+    {
+        get => (int)GetValue(IconRevisionProperty);
+        set => SetValue(IconRevisionProperty, value);
     }
 
     public double IconSize
@@ -55,7 +68,13 @@ public sealed partial class CatalogIcon : UserControl
     private static void OnIconPathChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs args)
     {
         var control = (CatalogIcon)dependencyObject;
-        _ = control.LoadIconAsync(args.NewValue as string);
+        _ = control.LoadIconAsync(args.NewValue as string, pathChanged: true);
+    }
+
+    private static void OnIconRevisionChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs args)
+    {
+        var control = (CatalogIcon)dependencyObject;
+        _ = control.LoadIconAsync(control.IconPath, pathChanged: false);
     }
 
     private static void OnIconSizeChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs args)
@@ -74,10 +93,13 @@ public sealed partial class CatalogIcon : UserControl
         FallbackGlyph.FontSize = Math.Max(12, size * 0.49);
     }
 
-    private async Task LoadIconAsync(string? path)
+    private async Task LoadIconAsync(string? path, bool pathChanged)
     {
         var generation = Interlocked.Increment(ref _loadGeneration);
-        ShowFallback();
+        if (pathChanged)
+        {
+            ShowFallback();
+        }
 
         if (string.IsNullOrWhiteSpace(path))
         {

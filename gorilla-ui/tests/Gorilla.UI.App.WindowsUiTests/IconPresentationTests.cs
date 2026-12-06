@@ -76,6 +76,13 @@ public sealed class IconPresentationTests
                 WaitForIconState(session, session.MainWindow, "DetailsIcon", "Fallback");
                 session.CaptureCheckpoint("details-missing-icon-fallback", includeAutomationTree: true);
 
+                shell.Refresh();
+                shell.WaitForRefreshComplete(TimeSpan.FromSeconds(30));
+                WaitForIconState(session, session.MainWindow, "DetailsIcon", "Custom");
+                Assert.Equal(resolvedIconPath, WaitForCachedIconPath(cachePath, IconItemName));
+                Assert.True(File.Exists(resolvedIconPath));
+                session.CaptureCheckpoint("details-restored-icon", includeAutomationTree: true);
+
                 new AppDetailsPageDriver(session).GoBack();
                 File.WriteAllText(catalogPath, originalCatalog);
                 shell.Refresh();
@@ -336,7 +343,8 @@ public sealed class IconPresentationTests
         {
             if (File.Exists(cachePath))
             {
-                using var document = JsonDocument.Parse(File.ReadAllText(cachePath));
+                using var stream = File.Open(cachePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                using var document = JsonDocument.Parse(stream);
                 foreach (var item in document.RootElement.GetProperty("items").EnumerateArray())
                 {
                     if (!string.Equals(item.GetProperty("itemName").GetString(), itemName, StringComparison.Ordinal))

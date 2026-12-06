@@ -14,7 +14,7 @@
         <Grid Padding="24,18,24,32">
             <StackPanel x:Name="DetailsContent" MaxWidth="760" HorizontalAlignment="Left" Spacing="18">
                 <Grid ColumnDefinitions="Auto,*">
-                    <controls:CatalogIcon IconPath="{Binding IconPath}" IconSize="128" AutomationProperties.AutomationId="DetailsIcon" />
+                    <controls:CatalogIcon IconPath="{Binding IconPath}" IconRevision="{Binding IconRevision}" IconSize="128" AutomationProperties.AutomationId="DetailsIcon" />
                     <StackPanel Grid.Column="1" Margin="32,0,0,0" Spacing="7">
                         <TextBlock Text="{Binding DisplayName}" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="DetailsDisplayName" AutomationProperties.HeadingLevel="Level1" />
                         <TextBlock Text="{Binding DetailsPresentation.ObservationText}" FontSize="16" AutomationProperties.AutomationId="DetailsObservation" AutomationProperties.Name="{Binding DetailsPresentation.ObservationText}" />

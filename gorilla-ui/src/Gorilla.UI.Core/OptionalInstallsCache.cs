@@ -41,7 +41,7 @@ public sealed class JsonFileOptionalInstallsCacheStore : IOptionalInstallsCacheS
 
     public JsonFileOptionalInstallsCacheStore(string cacheFilePath)
     {
-        _cacheFilePath = cacheFilePath;
+        _cacheFilePath = Path.GetFullPath(cacheFilePath);
     }
 
     public async Task<OptionalInstallsCacheDocument?> LoadAsync(CancellationToken cancellationToken)
@@ -54,7 +54,7 @@ public sealed class JsonFileOptionalInstallsCacheStore : IOptionalInstallsCacheS
         OptionalInstallsCacheDocument? document;
         try
         {
-            await using var stream = File.OpenRead(_cacheFilePath);
+            await using var stream = File.Open(_cacheFilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             document = await JsonSerializer.DeserializeAsync<OptionalInstallsCacheDocument>(
                 stream,
                 ProtocolJson.Options,
@@ -86,14 +86,34 @@ public sealed class JsonFileOptionalInstallsCacheStore : IOptionalInstallsCacheS
 
     public async Task SaveAsync(OptionalInstallsCacheDocument document, CancellationToken cancellationToken)
     {
-        var directory = Path.GetDirectoryName(_cacheFilePath);
-        if (!string.IsNullOrWhiteSpace(directory))
+        var directory = Path.GetDirectoryName(_cacheFilePath)
+            ?? throw new IOException("The catalog cache path must identify a file.");
+        Directory.CreateDirectory(directory);
+        var temporaryPath = Path.Combine(directory, $".catalog-cache-{Guid.NewGuid():N}.tmp");
+        var stream = File.Open(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
         {
-            Directory.CreateDirectory(directory);
-        }
+            await using (stream)
+            {
+                await JsonSerializer.SerializeAsync(stream, document, ProtocolJson.Options, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+            }
 
-        await using var stream = File.Create(_cacheFilePath);
-        await JsonSerializer.SerializeAsync(stream, document, ProtocolJson.Options, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporaryPath, _cacheFilePath, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(temporaryPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Keep the original write exception if the candidate cannot be cleaned up.
+            }
+            throw;
+        }
     }
 }
 

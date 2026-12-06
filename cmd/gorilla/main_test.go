@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -120,15 +122,7 @@ func TestManagedRunFinalizesReportOnManifestError(t *testing.T) {
 		Manifest:    "missing-manifest",
 	}
 
-	report.Items = make(map[string]interface{})
-	report.InstalledItems = nil
-	report.UninstalledItems = nil
-	t.Cleanup(func() {
-		gorillalog.Close()
-		report.Items = make(map[string]interface{})
-		report.InstalledItems = nil
-		report.UninstalledItems = nil
-	})
+	t.Cleanup(gorillalog.Close)
 
 	adminCheckFunc = func() (bool, error) { return true, nil }
 	mkdirAllFunc = func(path string, mode os.FileMode) error { return nil }
@@ -138,8 +132,16 @@ func TestManagedRunFinalizesReportOnManifestError(t *testing.T) {
 		t.Fatalf("expected error from manifest retrieval")
 	}
 
-	if _, ok := report.Items["EndTime"]; !ok {
-		t.Fatalf("expected report EndTime to be set on manifest retrieval failure")
+	data, readErr := os.ReadFile(filepath.Join(cfg.AppDataPath, "GorillaReport.json"))
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	var runReport report.Report
+	if err := json.Unmarshal(data, &runReport); err != nil {
+		t.Fatal(err)
+	}
+	if runReport.EndTime == "" || runReport.Manifest != cfg.Manifest || runReport.RunErrorCode != "repository_preparation_failed" {
+		t.Fatalf("unexpected failure report: %+v", runReport)
 	}
 }
 

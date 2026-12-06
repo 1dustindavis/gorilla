@@ -63,3 +63,36 @@ func TestInstallResultsReusesSharedDependencyFailure(t *testing.T) {
 		t.Fatalf("second parent was not blocked by cached shared dependency failure: %+v", results)
 	}
 }
+
+func TestCheckOnlyTraversesInstallDependenciesInPlannedOrder(t *testing.T) {
+	previous := installerInstallResult
+	t.Cleanup(func() { installerInstallResult = previous })
+
+	catalogs := map[int]map[string]catalog.Item{0: {
+		"Parent": {
+			DisplayName:  "Parent",
+			Dependencies: []string{"Child"},
+			Installer:    catalog.InstallerItem{Type: "msi", Location: "parent.msi"},
+		},
+		"Child": {
+			DisplayName: "Child",
+			Installer:   catalog.InstallerItem{Type: "msi", Location: "child.msi"},
+		},
+	}}
+	var planned []string
+	installerInstallResult = func(item catalog.Item, action, _, _ string, checkOnly bool) installer.Result {
+		if !checkOnly {
+			t.Fatal("a dependency would have installed during check-only planning")
+		}
+		planned = append(planned, item.DisplayName)
+		return installer.Result{ItemName: item.DisplayName, Action: action, Outcome: installer.OutcomeSucceeded}
+	}
+
+	results := InstallResults([]string{"Parent", "Child"}, catalogs, "", "", true)
+	if want := []string{"Child", "Parent"}; !reflect.DeepEqual(planned, want) {
+		t.Fatalf("planned order = %v, want %v", planned, want)
+	}
+	if len(results) != 2 || results[0].ItemName != "Child" || results[1].ItemName != "Parent" {
+		t.Fatalf("unexpected planning results: %+v", results)
+	}
+}

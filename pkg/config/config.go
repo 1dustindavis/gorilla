@@ -8,7 +8,6 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
-	"github.com/1dustindavis/gorilla/pkg/report"
 	"github.com/1dustindavis/gorilla/pkg/version"
 )
 
@@ -261,10 +260,6 @@ func Get() Configuration {
 	if !hasServiceManifest {
 		cfg.LocalManifests = append(cfg.LocalManifests, serviceManifestPath)
 	}
-
-	// Add to GorillaReport
-	report.Items["Manifest"] = cfg.Manifest
-	report.Items["Catalog"] = cfg.Catalogs
 
 	// Service and pipe names are fixed product identities. The only override is
 	// an internal command-line seam for the source-built Windows E2E harness.

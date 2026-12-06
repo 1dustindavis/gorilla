@@ -28,6 +28,10 @@ service_interval: 1h
 - `local_manifests`: Optional list of local manifest paths processed after remote manifests.
 - `app_data_path`: Working directory for cache, logs, reports, and the service manifest. Defaults to `%ProgramData%\gorilla`.
   Managed runs write `GorillaReport.json` directly in this directory, including targeted App Catalog installs and removals.
+  The file describes the latest run. `InstalledItems` and `UninstalledItems` list completed work. Installs and updates share the install list.
+  `Results` includes every requested item, its action, outcome, and any error code. `RunErrorCode` records a repository setup failure.
+  Check-only runs print the report without saving it. `CheckOnly` is true, item lists show planned work, and result outcomes are `planned`.
+
 - `service_interval`: Interval between service runs in Go duration format, such as `30m`, `1h`, or `2h`. Defaults to `1h`.
 - `auth_user` and `auth_pass`: Optional HTTP Basic Authentication credentials.
 - `tls_auth`: Enables mutual TLS when `true`.

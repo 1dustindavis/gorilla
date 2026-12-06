@@ -1,7 +1,6 @@
 package installer
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -10,19 +9,19 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/download"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	"github.com/1dustindavis/gorilla/pkg/status"
+	"github.com/1dustindavis/gorilla/pkg/subprocess"
 )
 
 var (
 	// Base command for each installer type
 	commandNupkg = filepath.Join(os.Getenv("ProgramData"), "chocolatey/bin/choco.exe")
 	commandMsi   = filepath.Join(os.Getenv("WINDIR"), "system32/", "msiexec.exe")
-	commandPs1   = filepath.Join(os.Getenv("WINDIR"), "system32/", "WindowsPowershell", "v1.0", "powershell.exe")
+	commandPs1   = subprocess.PowerShellPath()
 
 	// These abstractions allows us to override when testing
 	execCommand       = exec.Command
@@ -30,7 +29,7 @@ var (
 	runCommand        = runCMD
 )
 
-type commandRunner func(command string, arguments []string) (string, error)
+type commandRunner func(command string, arguments []string) (subprocess.Result, error)
 type itemAction func(catalog.Item, string, string) (string, error)
 
 // Outcome describes the result of processing a single catalog item. It is
@@ -71,46 +70,75 @@ func resultErrorCode(err error, fallback string) string {
 	return fallback
 }
 
-// runCommand executes a command and it's argurments in the CMD environment
-func runCMD(command string, arguments []string) (string, error) {
+// runCMD executes a command and logs bounded output as it arrives.
+func runCMD(command string, arguments []string) (subprocess.Result, error) {
 	cmd := execCommand(command, arguments...)
-	var cmdOutput []string
-	cmdReader, err := cmd.StdoutPipe()
-	if err != nil {
-		gorillalog.Warn("command:", command, arguments)
-		gorillalog.Warn("Error creating pipe to stdout", err)
-	}
-
-	var wg sync.WaitGroup
-	wg.Add(1)
-
-	scanner := bufio.NewScanner(cmdReader)
 	gorillalog.Debug("command:", command, arguments)
-	go func() {
-		gorillalog.Debug("Command Output:")
-		gorillalog.Debug("--------------------")
-		for scanner.Scan() {
-			gorillalog.Debug(scanner.Text())
-			cmdOutput = append(cmdOutput, scanner.Text())
-		}
-		gorillalog.Debug("--------------------")
-		wg.Done()
-	}()
-
-	err = cmd.Start()
-	if err != nil {
-		gorillalog.Warn("command:", command, arguments)
-		gorillalog.Warn("Error running command:", err)
-	}
-
-	wg.Wait()
-	err = cmd.Wait()
+	gorillalog.Debug("Command Output:")
+	gorillalog.Debug("--------------------")
+	stdout := newLineDebugWriter(func(line string) { gorillalog.Debug(line) })
+	stderr := newLineDebugWriter(func(line string) { gorillalog.Debug("stderr:", line) })
+	result, err := subprocess.RunWithWriters(cmd, stdout, stderr)
+	stdout.Flush()
+	stderr.Flush()
+	gorillalog.Debug("--------------------")
+	logCommandTruncation(result)
 	if err != nil {
 		gorillalog.Warn("command:", command, arguments)
 		gorillalog.Warn("Command error:", err)
 	}
+	return result, err
+}
 
-	return strings.Join(cmdOutput, "\n"), err
+func logCommandResult(result subprocess.Result) {
+	gorillalog.Debug("Command Output:")
+	gorillalog.Debug("--------------------")
+	gorillalog.Debug(result.Stdout)
+	gorillalog.Debug("--------------------")
+	if result.Stderr != "" {
+		gorillalog.Debug("stderr:", result.Stderr)
+	}
+	logCommandTruncation(result)
+}
+
+func logCommandTruncation(result subprocess.Result) {
+	if result.StdoutTruncated {
+		gorillalog.Debug("stdout truncated after", subprocess.CaptureLimit, "bytes")
+	}
+	if result.StderrTruncated {
+		gorillalog.Debug("stderr truncated after", subprocess.CaptureLimit, "bytes")
+	}
+}
+
+type lineDebugWriter struct {
+	pending bytes.Buffer
+	logLine func(string)
+}
+
+func newLineDebugWriter(logLine func(string)) *lineDebugWriter {
+	return &lineDebugWriter{logLine: logLine}
+}
+
+func (w *lineDebugWriter) Write(p []byte) (int, error) {
+	written := len(p)
+	_, _ = w.pending.Write(p)
+	for {
+		line, err := w.pending.ReadString('\n')
+		if err != nil {
+			_, _ = w.pending.WriteString(line)
+			break
+		}
+		w.logLine(strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"))
+	}
+	return written, nil
+}
+
+func (w *lineDebugWriter) Flush() {
+	if w.pending.Len() == 0 {
+		return
+	}
+	w.logLine(strings.TrimSuffix(w.pending.String(), "\r"))
+	w.pending.Reset()
 }
 
 // Get a Nupkg's id using `choco list`
@@ -121,8 +149,11 @@ func getNupkgIDsWithRunner(nupkgDir, versionArg string, runner commandRunner) ([
 	arguments := []string{"list", versionArg, "--id-only", "-r", "-s", nupkgDir}
 
 	// Run the command and parse each non-empty line as a candidate id
-	cmdOut, cmdErr := runner(command, arguments)
-	outputLines := strings.Split(cmdOut, "\n")
+	result, cmdErr := runner(command, arguments)
+	if result.StdoutTruncated && cmdErr == nil {
+		return nil, fmt.Errorf("choco package id output exceeded %d bytes and was truncated", subprocess.CaptureLimit)
+	}
+	outputLines := strings.Split(result.Stdout, "\n")
 	ids := make([]string, 0, len(outputLines))
 	for _, line := range outputLines {
 		candidate := strings.TrimSpace(line)
@@ -237,7 +268,7 @@ func installItemResultWithRunner(item catalog.Item, itemURL, cachePath string, r
 	} else if item.Installer.Type == "ps1" {
 		gorillalog.Info("Installing ps1 for", item.DisplayName)
 		installCmd = commandPs1
-		installArgs = []string{"-NoProfile", "-NoLogo", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", absFile}
+		installArgs = subprocess.PowerShellFileArguments(absFile)
 
 	} else if item.Installer.Type == "msix" {
 		gorillalog.Info("Installing msix for", item.DisplayName)
@@ -246,7 +277,7 @@ func installItemResultWithRunner(item catalog.Item, itemURL, cachePath string, r
 		if len(item.Installer.Arguments) > 0 {
 			psCommand += " " + strings.Join(item.Installer.Arguments, " ")
 		}
-		installArgs = []string{"-NoProfile", "-NoLogo", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", psCommand}
+		installArgs = subprocess.PowerShellCommandArguments(psCommand)
 
 	} else {
 		msg := fmt.Sprint("Unsupported installer type", item.Installer.Type)
@@ -255,7 +286,7 @@ func installItemResultWithRunner(item catalog.Item, itemURL, cachePath string, r
 	}
 
 	// Run the command
-	installerOut, errOut := runner(installCmd, installArgs)
+	result, errOut := runner(installCmd, installArgs)
 
 	// Write success/failure event to log
 	if errOut != nil {
@@ -264,7 +295,7 @@ func installItemResultWithRunner(item catalog.Item, itemURL, cachePath string, r
 		gorillalog.Info(item.DisplayName, item.Version, "Installation SUCCESSFUL")
 	}
 
-	return installerOut, errOut
+	return result.Stdout, errOut
 }
 
 func uninstallItem(item catalog.Item, itemURL, cachePath string) string {
@@ -295,14 +326,14 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 			item.Check.Appx.Name, item.Check.Appx.Name,
 		)
 		uninstallCmd := commandPs1
-		uninstallArgs := []string{"-NoProfile", "-NoLogo", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", removeCmd}
-		uninstallerOut, errOut := runner(uninstallCmd, uninstallArgs)
+		uninstallArgs := subprocess.PowerShellCommandArguments(removeCmd)
+		result, errOut := runner(uninstallCmd, uninstallArgs)
 		if errOut != nil {
 			gorillalog.Warn(item.DisplayName, item.Version, "Uninstallation FAILED")
 		} else {
 			gorillalog.Info(item.DisplayName, item.Version, "Uninstallation SUCCESSFUL")
 		}
-		return uninstallerOut, errOut
+		return result.Stdout, errOut
 	}
 
 	// Determine the paths needed for download and uinstall
@@ -366,7 +397,7 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 	} else if item.Uninstaller.Type == "ps1" {
 		gorillalog.Info("Uninstalling ps1 for", item.DisplayName)
 		uninstallCmd = commandPs1
-		uninstallArgs = []string{"-NoProfile", "-NoLogo", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", absFile}
+		uninstallArgs = subprocess.PowerShellFileArguments(absFile)
 
 	} else {
 		msg := fmt.Sprint("Unsupported uninstaller type", item.Uninstaller.Type)
@@ -375,7 +406,7 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 	}
 
 	// Run the command
-	uninstallerOut, errOut := runner(uninstallCmd, uninstallArgs)
+	result, errOut := runner(uninstallCmd, uninstallArgs)
 
 	// Write success/failure event to log
 	if errOut != nil {
@@ -384,7 +415,7 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 		gorillalog.Info(item.DisplayName, item.Version, "Uninstallation SUCCESSFUL")
 	}
 
-	return uninstallerOut, errOut
+	return result.Stdout, errOut
 }
 
 func preinstallScript(catalogItem catalog.Item, cachePath string) (actionNeeded bool, checkErr error) {
@@ -399,17 +430,12 @@ func preinstallScript(catalogItem catalog.Item, cachePath string) (actionNeeded 
 	}
 
 	// Build the command to execute the script
-	psCmd := filepath.Join(os.Getenv("WINDIR"), "system32/", "WindowsPowershell", "v1.0", "powershell.exe")
-	psArgs := []string{"-NoProfile", "-NoLogo", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", tmpScript}
+	psArgs := subprocess.PowerShellFileArguments(tmpScript)
 
 	// Execute the script
-	cmd := execCommand(psCmd, psArgs...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
+	cmd := execCommand(commandPs1, psArgs...)
+	result, err := subprocess.Run(cmd)
 	cmdSuccess := cmd.ProcessState != nil && cmd.ProcessState.Success()
-	outStr, errStr := stdout.String(), stderr.String()
 
 	// Delete the temporary script
 	if err := os.Remove(tmpScript); err != nil && !os.IsNotExist(err) {
@@ -418,8 +444,7 @@ func preinstallScript(catalogItem catalog.Item, cachePath string) (actionNeeded 
 
 	// Log results
 	gorillalog.Debug("Command Error:", err)
-	gorillalog.Debug("stdout:", outStr)
-	gorillalog.Debug("stderr:", errStr)
+	logCommandResult(result)
 
 	return cmdSuccess, err
 }
@@ -436,17 +461,12 @@ func postinstallScript(catalogItem catalog.Item, cachePath string) (actionNeeded
 	}
 
 	// Build the command to execute the script
-	psCmd := filepath.Join(os.Getenv("WINDIR"), "system32/", "WindowsPowershell", "v1.0", "powershell.exe")
-	psArgs := []string{"-NoProfile", "-NoLogo", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", tmpScript}
+	psArgs := subprocess.PowerShellFileArguments(tmpScript)
 
 	// Execute the script
-	cmd := execCommand(psCmd, psArgs...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
+	cmd := execCommand(commandPs1, psArgs...)
+	result, err := subprocess.Run(cmd)
 	cmdSuccess := cmd.ProcessState != nil && cmd.ProcessState.Success()
-	outStr, errStr := stdout.String(), stderr.String()
 
 	// Delete the temporary script
 	if err := os.Remove(tmpScript); err != nil && !os.IsNotExist(err) {
@@ -455,8 +475,7 @@ func postinstallScript(catalogItem catalog.Item, cachePath string) (actionNeeded
 
 	// Log results
 	gorillalog.Debug("Command Error:", err)
-	gorillalog.Debug("stdout:", outStr)
-	gorillalog.Debug("stderr:", errStr)
+	logCommandResult(result)
 
 	return cmdSuccess, err
 }

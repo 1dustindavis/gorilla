@@ -14,6 +14,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
+	"github.com/1dustindavis/gorilla/pkg/subprocess"
 )
 
 // A lot of ideas taken from https://npf.io/2015/06/testing-exec-command/
@@ -125,12 +126,12 @@ func fakeExecCommand(command string, args ...string) *exec.Cmd {
 	cs := []string{"-test.run=TestHelperProcess", "--", command}
 	cs = append(cs, args...)
 	cmd := exec.Command(os.Args[0], cs...)
-	cmd.Env = []string{"GO_WANT_HELPER_PROCESS=1"}
+	cmd.Env = append(os.Environ(), "GO_WANT_HELPER_PROCESS=1")
 	return cmd
 }
 
 // fakeRunCommand just returns a string and error interface
-func fakeRunCommand(command string, arguments []string) (string, error) {
+func fakeRunCommand(command string, arguments []string) (subprocess.Result, error) {
 	cmdOutput := "This is a fake test command return"
 	var err error
 	if msiItem.DisplayName == statusActionNoError {
@@ -139,15 +140,15 @@ func fakeRunCommand(command string, arguments []string) (string, error) {
 		err = fmt.Errorf("Deliberate test error has occurred!!")
 	}
 
-	return cmdOutput, err
+	return subprocess.Result{Stdout: cmdOutput}, err
 }
 
 func fakeInstallerRunner(nupkgID string) commandRunner {
-	return func(command string, arguments []string) (string, error) {
+	return func(command string, arguments []string) (subprocess.Result, error) {
 		if command == commandNupkg && len(arguments) > 0 && arguments[0] == "list" {
-			return nupkgID, nil
+			return subprocess.Result{Stdout: nupkgID}, nil
 		}
-		return fmt.Sprint(append([]string{command}, arguments...)), nil
+		return subprocess.Result{Stdout: fmt.Sprint(append([]string{command}, arguments...))}, nil
 	}
 }
 
@@ -198,13 +199,13 @@ func TestRunCommand(t *testing.T) {
 	testCmd := append([]string{testCommand}, testArgs...)
 	expectedCmd := fmt.Sprint(testCmd)
 
-	actualCmd, _ := runCommand(testCommand, testArgs)
+	actualResult, _ := runCommand(testCommand, testArgs)
 
 	// Compare the result with our expectations
-	structsMatch := reflect.DeepEqual(expectedCmd, actualCmd)
+	structsMatch := reflect.DeepEqual(expectedCmd, actualResult.Stdout)
 
 	if !structsMatch {
-		t.Errorf("\nExpected: %#v\nReceived: %#v", expectedCmd, actualCmd)
+		t.Errorf("\nExpected: %#v\nReceived: %#v", expectedCmd, actualResult.Stdout)
 	}
 }
 
@@ -463,12 +464,12 @@ func TestInstallItemNupkgWithExplicitPackageID(t *testing.T) {
 }
 
 func TestInstallItemNupkgAmbiguousPackageID(t *testing.T) {
-	runCommand = func(command string, arguments []string) (string, error) {
+	runCommand = func(command string, arguments []string) (subprocess.Result, error) {
 		if len(arguments) > 0 && arguments[0] == "list" {
-			return "chef-client\nchef-client-alt", nil
+			return subprocess.Result{Stdout: "chef-client\nchef-client-alt"}, nil
 		}
 		t.Fatalf("unexpected install command was executed: %s %s", command, strings.Join(arguments, " "))
-		return "", nil
+		return subprocess.Result{}, nil
 	}
 	defer func() { runCommand = origRunCommand }()
 
@@ -517,12 +518,12 @@ func TestUninstallItemNupkgWithExplicitPackageID(t *testing.T) {
 }
 
 func TestUninstallItemNupkgAmbiguousPackageID(t *testing.T) {
-	runCommand = func(command string, arguments []string) (string, error) {
+	runCommand = func(command string, arguments []string) (subprocess.Result, error) {
 		if len(arguments) > 0 && arguments[0] == "list" {
-			return "chef-client\nchef-client-alt", nil
+			return subprocess.Result{Stdout: "chef-client\nchef-client-alt"}, nil
 		}
 		t.Fatalf("unexpected uninstall command was executed: %s %s", command, strings.Join(arguments, " "))
-		return "", nil
+		return subprocess.Result{}, nil
 	}
 	defer func() { runCommand = origRunCommand }()
 

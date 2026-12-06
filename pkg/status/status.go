@@ -1,7 +1,6 @@
 package status
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +10,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/download"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
+	"github.com/1dustindavis/gorilla/pkg/subprocess"
 	version "github.com/hashicorp/go-version"
 )
 
@@ -40,7 +40,19 @@ var (
 
 	// Abstracted functions so we can override these in unit tests
 	execCommand = exec.Command
+	runProcess  = subprocess.Run
 )
+
+func logCommandResult(result subprocess.Result) {
+	gorillalog.Debug("stdout:", result.Stdout)
+	gorillalog.Debug("stderr:", result.Stderr)
+	if result.StdoutTruncated {
+		gorillalog.Debug("stdout truncated after", subprocess.CaptureLimit, "bytes")
+	}
+	if result.StderrTruncated {
+		gorillalog.Debug("stderr truncated after", subprocess.CaptureLimit, "bytes")
+	}
+}
 
 // checkRegistry iterates through the local registry and compiles all installed software
 func checkRegistry(catalogItem catalog.Item, installType string) (actionNeeded bool, checkErr error) {
@@ -111,17 +123,12 @@ func checkScript(catalogItem catalog.Item, cachePath string, installType string)
 	}
 
 	// Build the command to execute the script
-	psCmd := filepath.Join(os.Getenv("WINDIR"), "system32/", "WindowsPowershell", "v1.0", "powershell.exe")
-	psArgs := []string{"-NoProfile", "-NoLogo", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", tmpScript}
+	psArgs := subprocess.PowerShellFileArguments(tmpScript)
 
 	// Execute the script
-	cmd := execCommand(psCmd, psArgs...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
+	cmd := execCommand(subprocess.PowerShellPath(), psArgs...)
+	result, err := runProcess(cmd)
 	cmdSuccess := cmd.ProcessState != nil && cmd.ProcessState.Success()
-	outStr, errStr := stdout.String(), stderr.String()
 
 	// Delete the temporary script
 	if err := os.Remove(tmpScript); err != nil && !os.IsNotExist(err) {
@@ -130,8 +137,7 @@ func checkScript(catalogItem catalog.Item, cachePath string, installType string)
 
 	// Log results
 	gorillalog.Debug("Command Error:", err)
-	gorillalog.Debug("stdout:", outStr)
-	gorillalog.Debug("stderr:", errStr)
+	logCommandResult(result)
 
 	if cmd.ProcessState == nil {
 		return false, err
@@ -248,28 +254,26 @@ func checkAppx(catalogItem catalog.Item, installType string) (actionNeeded bool,
 
 func checkAppxEvidence(catalogItem catalog.Item, installType string) (actionNeeded bool, installedVersionStr string, checkErr error) {
 	checkAppxItem := catalogItem.Check.Appx
-	psCmd := filepath.Join(os.Getenv("WINDIR"), "system32/", "WindowsPowershell", "v1.0", "powershell.exe")
-	psArgs := []string{
-		"-NoProfile", "-NoLogo", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-		"-Command",
+	psArgs := subprocess.PowerShellCommandArguments(
 		fmt.Sprintf(
 			"$p = Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq '%s' }; if ($p) { $p.Version } else { '' }",
 			checkAppxItem.Name,
 		),
-	}
+	)
 
-	cmd := execCommand(psCmd, psArgs...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	cmd := execCommand(subprocess.PowerShellPath(), psArgs...)
+	result, err := runProcess(cmd)
+	logCommandResult(result)
+	if err != nil {
 		gorillalog.Warn("checkAppx command error:", err)
 		return installType == "install", "", err
 	}
+	if result.StdoutTruncated {
+		return installType == "install", "", fmt.Errorf("AppX version output exceeded %d bytes and was truncated", subprocess.CaptureLimit)
+	}
 
-	installedVersionStr = strings.TrimSpace(stdout.String())
+	installedVersionStr = strings.TrimSpace(result.Stdout)
 	gorillalog.Debug("AppX installed version:", installedVersionStr)
-	gorillalog.Debug("AppX stderr:", stderr.String())
 
 	installed := installedVersionStr != ""
 

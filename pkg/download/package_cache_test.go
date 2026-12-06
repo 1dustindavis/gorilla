@@ -65,8 +65,12 @@ func TestIfNeededPublishesAtManifestDestination(t *testing.T) {
 	if string(contents) != "verified package" {
 		t.Fatalf("destination = %q, want verified package", contents)
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(destination), "url-name.exe?token=value")); !os.IsNotExist(err) {
-		t.Fatalf("URL-derived destination unexpectedly exists: %v", err)
+	entries, err := os.ReadDir(filepath.Dir(destination))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(destination) {
+		t.Fatalf("download directory contains %v, want only %q", entries, filepath.Base(destination))
 	}
 	assertNoDownloadCandidates(t, destination)
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +41,7 @@ func restoreDownloadOperations(t *testing.T) {
 
 func assertNoDownloadCandidates(t *testing.T, destination string) {
 	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(filepath.Dir(destination), "."+filepath.Base(destination)+".download-*"))
+	matches, err := filepath.Glob(filepath.Join(filepath.Dir(destination), ".gorilla-download-*"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +90,33 @@ func TestDownloadToFileHashMismatchPreservesExistingFile(t *testing.T) {
 	err := downloadToFile(destination, "https://repo.example/package.msi", testHash("expected"), true)
 	if err == nil || !strings.Contains(err.Error(), "hash mismatch") {
 		t.Fatalf("downloadToFile() error = %v, want hash mismatch", err)
+	}
+	contents, readErr := os.ReadFile(destination)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(contents) != "previous" {
+		t.Fatalf("destination = %q, want previous contents", contents)
+	}
+	assertNoDownloadCandidates(t, destination)
+}
+
+func TestDownloadToFileInterruptedHTTPBodyPreservesExistingFile(t *testing.T) {
+	restoreDownloadOperations(t)
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+		response.Header().Set("Content-Length", "1024")
+		response.WriteHeader(http.StatusOK)
+		_, _ = response.Write([]byte("partial package"))
+	}))
+	defer server.Close()
+
+	destination := filepath.Join(t.TempDir(), "package.msi")
+	if err := os.WriteFile(destination, []byte("previous"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	err := downloadToFile(destination, server.URL+"/package.msi", testHash("complete package"), true)
+	if err == nil || !strings.Contains(err.Error(), "unexpected EOF") {
+		t.Fatalf("downloadToFile() error = %v, want interrupted response error", err)
 	}
 	contents, readErr := os.ReadFile(destination)
 	if readErr != nil {

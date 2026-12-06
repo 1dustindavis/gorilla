@@ -48,9 +48,9 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s : Download status code: %d", e.requestURL, e.StatusCode)
 }
 
-// Get downloads a url and returns the body
-// Connection setup and response headers have 10-second timeouts.
-// Will only write to disk if http status code is 2XX
+// Get downloads a URL and returns its entire body in memory. HTTP connection
+// setup, TLS handshakes, and response headers have 10-second bounds. The body
+// transfer has no size limit or total timeout. Only HTTP 200 is accepted.
 func Get(url string) ([]byte, error) {
 	body, err := openDownload(url)
 	if err != nil {
@@ -181,10 +181,10 @@ func Verify(file string, sha string) bool {
 	return true
 }
 
-// IfNeeded takes the same values as Download plus a hash as a string
-// It will check if the file already exists, by comparing the hash
-// If the hash does not match, it will attempt to download the file
-// A needed download is published only after its hash matches.
+// IfNeeded checks the destination against the required SHA-256 hash. If the
+// file is absent or does not match, it streams a candidate beside the
+// destination and atomically publishes it only after the expected hash
+// matches. An empty hash never verifies a package.
 func IfNeeded(absFile string, url string, hash string) bool {
 	// If the file exists, check the hash
 	var verified = false

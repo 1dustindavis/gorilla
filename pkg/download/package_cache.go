@@ -31,7 +31,7 @@ func downloadToFile(destination, url, expectedHash string, verifyHash bool) (ret
 		return fmt.Errorf("create download directory %s: %w", directory, err)
 	}
 
-	candidate, err := downloadCreateTmp(directory, "."+filepath.Base(destination)+".download-*")
+	candidate, err := downloadCreateTmp(directory, ".gorilla-download-*")
 	if err != nil {
 		return fmt.Errorf("create download candidate for %s: %w", destination, err)
 	}
@@ -50,10 +50,6 @@ func downloadToFile(destination, url, expectedHash string, verifyHash bool) (ret
 			}
 		}
 	}()
-
-	if err := candidate.Chmod(0644); err != nil {
-		return fmt.Errorf("set download candidate permissions: %w", err)
-	}
 
 	source, err := downloadOpen(url)
 	if err != nil {

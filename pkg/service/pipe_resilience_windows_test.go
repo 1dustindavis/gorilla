@@ -52,7 +52,7 @@ func TestDecodeBoundedPipeRequestEnforcesExactBoundary(t *testing.T) {
 		t.Run(fmt.Sprintf("%d_bytes", size), func(t *testing.T) {
 			request := requestWithEncodedSize(t, size)
 			var decoded serviceEnvelope[json.RawMessage]
-			err := decodeBoundedPipeRequest(strings.NewReader(request), &decoded)
+			err := decodeBoundedPipeRequest(strings.NewReader(request+"\n"), &decoded)
 			if size == maxPipeRequestBytes && err != nil {
 				t.Fatalf("decode exact-limit request: %v", err)
 			}
@@ -149,21 +149,21 @@ func TestRealNamedPipeRequestBoundariesAndFragmentation(t *testing.T) {
 	t.Run("larger_than_decoder_buffer", func(t *testing.T) {
 		conn := openTestPipe(t, cfg)
 		defer conn.Close()
-		writePipeBytes(t, conn, []byte(requestWithEncodedSize(t, 4096)))
+		writePipeBytes(t, conn, []byte(requestWithEncodedSize(t, 4096)+"\n"))
 		assertResponseEnvelope(t, conn, 5*time.Second)
 	})
 
 	t.Run("exact_limit", func(t *testing.T) {
 		conn := openTestPipe(t, cfg)
 		defer conn.Close()
-		writePipeBytes(t, conn, []byte(requestWithEncodedSize(t, maxPipeRequestBytes)))
+		writePipeBytes(t, conn, []byte(requestWithEncodedSize(t, maxPipeRequestBytes)+"\n"))
 		assertResponseEnvelope(t, conn, 5*time.Second)
 	})
 
 	t.Run("one_byte_over", func(t *testing.T) {
 		conn := openTestPipe(t, cfg)
 		defer conn.Close()
-		writeErr := writePipeBytesResult(conn, []byte(requestWithEncodedSize(t, maxPipeRequestBytes+1)))
+		writeErr := writePipeBytesResult(conn, []byte(requestWithEncodedSize(t, maxPipeRequestBytes+1)+"\n"))
 		if writeErr == nil {
 			assertInvalidRequestOrTransportClose(t, conn, 5*time.Second)
 		}
@@ -187,11 +187,6 @@ func TestPipeRequestDeadlineIsAbsoluteAcrossPeriodicFragments(t *testing.T) {
 	defer conn.Close()
 	writePipeBytes(t, conn, []byte(`{"version":"v1","payload":{"padding":"`))
 
-	readDone := make(chan error, 1)
-	go func() {
-		var response serviceEnvelope[json.RawMessage]
-		readDone <- json.NewDecoder(conn).Decode(&response)
-	}()
 	started := time.Now()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -200,8 +195,9 @@ func TestPipeRequestDeadlineIsAbsoluteAcrossPeriodicFragments(t *testing.T) {
 	for {
 		select {
 		case <-ticker.C:
-			_ = writePipeBytesResult(conn, []byte("x"))
-		case <-readDone:
+			if err := writePipeBytesResult(conn, []byte("x")); err == nil {
+				continue
+			}
 			elapsed := time.Since(started)
 			if elapsed < pipeRequestReadTimeout-30*time.Millisecond {
 				t.Fatalf("request ended before absolute deadline: %v", elapsed)

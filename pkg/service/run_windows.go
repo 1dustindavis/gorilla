@@ -466,8 +466,9 @@ func (r pipeDeadlineReader) Read(p []byte) (int, error) {
 
 func decodeBoundedPipeRequest(reader io.Reader, req *serviceEnvelope[json.RawMessage]) error {
 	limited := &io.LimitedReader{R: reader, N: maxPipeRequestBytes + 1}
-	err := json.NewDecoder(limited).Decode(req)
-	if limited.N == 0 {
+	decoder := json.NewDecoder(limited)
+	err := decoder.Decode(req)
+	if decoder.InputOffset() > maxPipeRequestBytes || (err != nil && limited.N == 0) {
 		return errPipeRequestTooLarge
 	}
 	return err

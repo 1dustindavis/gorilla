@@ -22,6 +22,10 @@ listener later fails, the service logs the error and stops cleanly. Startup and
 scheduled failures include the trigger and failure stage. HTTP warnings do not
 include repository URLs.
 
+Named-pipe requests are limited to 64 KiB and must arrive within 30 seconds.
+Clients that stall before sending a request are disconnected so they do not
+permanently consume request handlers.
+
 If a targeted action stops unexpectedly, Gorilla marks the operation as failed
 and releases the managed execution lock. A verification failure does not hide
 an earlier installer failure. A failed refresh keeps the previous catalog

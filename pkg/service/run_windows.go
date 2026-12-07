@@ -474,7 +474,7 @@ func decodeBoundedPipeRequest(reader io.Reader, req *serviceEnvelope[json.RawMes
 }
 
 func (sr *serviceRunner) handleConnectedPipeCommand(ctx context.Context, file *os.File, handle windows.Handle) bool {
-	readMode := uint32(windows.PIPE_READMODE_MESSAGE | windows.PIPE_NOWAIT)
+	readMode := uint32(windows.PIPE_READMODE_BYTE | windows.PIPE_NOWAIT)
 	if err := windows.SetNamedPipeHandleState(handle, &readMode, nil, nil); err != nil {
 		gorillalog.Warn("failed to set named pipe request read mode:", err)
 		writeErrorEnvelope(file, "", "", "", "internal_error", "internal service error")

@@ -25,6 +25,9 @@ include repository URLs.
 Named-pipe requests are limited to 64 KiB and must arrive within 30 seconds.
 Clients that stall before sending a request are disconnected so they do not
 permanently consume request handlers.
+Error envelopes for malformed, oversized, or timed-out requests are best
+effort. Gorilla disconnects these clients without waiting for them to read, so
+they may see either `invalid_request` or a closed connection.
 
 If a targeted action stops unexpectedly, Gorilla marks the operation as failed
 and releases the managed execution lock. A verification failure does not hide

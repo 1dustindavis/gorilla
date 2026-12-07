@@ -42,6 +42,7 @@ type serviceRunner struct {
 	managedItemRun     managed.ItemRunFunc
 	queue              chan queuedCommand
 	handlerSem         chan struct{}
+	rejectionSem       chan struct{}
 	wg                 sync.WaitGroup
 	execMutex          sync.Mutex
 	admissionMu        sync.Mutex
@@ -70,6 +71,7 @@ var (
 
 const (
 	maxConcurrentPipeHandlers    = 32
+	maxConcurrentPipeRejections  = 4
 	maxPipeRequestBytes          = 64 * 1024
 	trackedOperationsMaxCount    = 512
 	trackedCompletedOperationTTL = 24 * time.Hour
@@ -93,6 +95,7 @@ func newServiceRunner(cfg config.Configuration, managedRun managed.RunFunc, mana
 		managedRun:         managedRun,
 		queue:              make(chan queuedCommand),
 		handlerSem:         make(chan struct{}, maxConcurrentPipeHandlers),
+		rejectionSem:       make(chan struct{}, maxConcurrentPipeRejections),
 		catalogSignal:      make(chan struct{}, 1),
 		pipeFailure:        make(chan error, 1),
 		catalogRefresh:     catalogRefreshState{Status: catalogRefreshIdle},
@@ -383,18 +386,39 @@ func (sr *serviceRunner) serveNamedPipe(ctx context.Context, pipePath string, fi
 				_ = file.Close()
 			}(handle)
 		default:
-			// The listener owns the overload response and this handle.
 			if err := ctx.Err(); err != nil {
 				_ = windows.CloseHandle(handle)
 				return err
 			}
+			sr.rejectOverloadedConnection(ctx, pipePath, handle)
+		}
+	}
+}
+
+func (sr *serviceRunner) rejectOverloadedConnection(ctx context.Context, pipePath string, handle windows.Handle) {
+	select {
+	case sr.rejectionSem <- struct{}{}:
+		if err := sr.trackActiveConnection(ctx, handle); err != nil {
+			<-sr.rejectionSem
+			_ = windows.CloseHandle(handle)
+			return
+		}
+		sr.wg.Add(1)
+		go func() {
+			defer sr.wg.Done()
+			defer func() {
+				sr.untrackActiveConnection(handle)
+				<-sr.rejectionSem
+			}()
 			file := os.NewFile(uintptr(handle), pipePath)
 			writeErrorEnvelope(file, "", actionStreamOperationStatus, "", "server_busy", "service is busy; retry shortly")
-			// Do not let a saturated client block the listener while flushing an
-			// overload response it may never read.
-			sr.disconnectNamedPipe(handle)
+			sr.flushAndDisconnectNamedPipe(handle)
 			_ = file.Close()
-		}
+		}()
+	default:
+		// Keep accepting when clients also stall on overload responses.
+		sr.disconnectNamedPipe(handle)
+		_ = windows.CloseHandle(handle)
 	}
 }
 
@@ -426,15 +450,15 @@ type pipeDeadlineReader struct {
 
 func (r pipeDeadlineReader) Read(p []byte) (int, error) {
 	for {
+		if !time.Now().Before(r.deadline) {
+			return 0, os.ErrDeadlineExceeded
+		}
 		n, err := r.file.Read(p)
 		if n > 0 && errors.Is(err, windows.ERROR_MORE_DATA) {
 			return n, nil
 		}
 		if !errors.Is(err, windows.ERROR_NO_DATA) {
 			return n, err
-		}
-		if !time.Now().Before(r.deadline) {
-			return 0, os.ErrDeadlineExceeded
 		}
 		time.Sleep(pipeRequestPollInterval)
 	}

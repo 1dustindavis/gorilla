@@ -45,16 +45,39 @@ func TestDecodeBoundedPipeRequestAcceptsFragmentedInput(t *testing.T) {
 	}
 }
 
-func TestDecodeBoundedPipeRequestRejectsOversizeInput(t *testing.T) {
-	oversize := fmt.Sprintf(
-		`{"version":"v1","messageType":"Request","operation":"ListOperations","requestId":"large","operationId":"","timestampUtc":"%s","payload":{"padding":"%s"}}`,
-		nowRFC3339UTC(),
-		strings.Repeat("x", maxPipeRequestBytes),
-	)
-	var decoded serviceEnvelope[json.RawMessage]
-	err := decodeBoundedPipeRequest(strings.NewReader(oversize), &decoded)
-	if !errors.Is(err, errPipeRequestTooLarge) {
-		t.Fatalf("decode error = %v, want request-too-large", err)
+func TestDecodeBoundedPipeRequestEnforcesExactBoundary(t *testing.T) {
+	for _, size := range []int{maxPipeRequestBytes, maxPipeRequestBytes + 1} {
+		t.Run(fmt.Sprintf("%d_bytes", size), func(t *testing.T) {
+			request := requestWithEncodedSize(t, size)
+			var decoded serviceEnvelope[json.RawMessage]
+			err := decodeBoundedPipeRequest(strings.NewReader(request), &decoded)
+			if size == maxPipeRequestBytes && err != nil {
+				t.Fatalf("decode exact-limit request: %v", err)
+			}
+			if size > maxPipeRequestBytes && !errors.Is(err, errPipeRequestTooLarge) {
+				t.Fatalf("decode error = %v, want request-too-large", err)
+			}
+		})
+	}
+}
+
+func TestPipeDeadlineReaderRejectsAvailableDataAfterDeadline(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = reader.Close()
+		_ = writer.Close()
+	})
+	if _, err := writer.Write([]byte("available")); err != nil {
+		t.Fatal(err)
+	}
+
+	buffer := make([]byte, 16)
+	_, err = (pipeDeadlineReader{file: reader, deadline: time.Now().Add(-time.Second)}).Read(buffer)
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("read error = %v, want deadline exceeded", err)
 	}
 }
 
@@ -89,7 +112,7 @@ func TestStalledPipeRequestsReleaseHandlerCapacity(t *testing.T) {
 	assertListOperationsResponds(t, cfg, 5*time.Second)
 }
 
-func TestValidClientsThatDoNotReadResponsesDoNotBlockOverloadListener(t *testing.T) {
+func TestOverloadResponsePoolPreservesListenerAndServerBusyEnvelope(t *testing.T) {
 	cfg, stop := startPipeResilienceService(t)
 	defer stop()
 
@@ -115,6 +138,13 @@ func TestValidClientsThatDoNotReadResponsesDoNotBlockOverloadListener(t *testing
 		conn, err := openPipe(servicePipePath(cfg.ServicePipeName), 5*time.Second)
 		if err != nil {
 			t.Fatalf("listener stopped accepting after overload client %d: %v", i, err)
+		}
+		var response serviceEnvelope[errorResponsePayload]
+		if err := json.NewDecoder(conn).Decode(&response); err != nil {
+			t.Fatalf("decode overload response %d: %v", i, err)
+		}
+		if response.MessageType != messageTypeError || response.Payload.ErrorCode != "server_busy" {
+			t.Fatalf("unexpected overload response %d: %+v", i, response)
 		}
 		_ = conn.Close()
 	}
@@ -179,6 +209,24 @@ func listOperationsRequest(requestID string) serviceEnvelope[any] {
 		TimestampUTC: nowRFC3339UTC(),
 		Payload:      struct{}{},
 	}
+}
+
+func requestWithEncodedSize(t *testing.T, size int) string {
+	t.Helper()
+	const marker = "PADDING"
+	template := fmt.Sprintf(
+		`{"version":"v1","messageType":"Request","operation":"ListOperations","requestId":"large","operationId":"","timestampUtc":"%s","payload":{"padding":"%s"}}`,
+		nowRFC3339UTC(), marker,
+	)
+	padding := size - (len(template) - len(marker))
+	if padding < 0 {
+		t.Fatalf("requested encoded size %d is too small", size)
+	}
+	request := strings.Replace(template, marker, strings.Repeat("x", padding), 1)
+	if len(request) != size {
+		t.Fatalf("request size = %d, want %d", len(request), size)
+	}
+	return request
 }
 
 type fragmentReader struct {

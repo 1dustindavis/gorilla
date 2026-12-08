@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"runtime/debug"
@@ -41,6 +42,7 @@ type serviceRunner struct {
 	managedItemRun     managed.ItemRunFunc
 	queue              chan queuedCommand
 	handlerSem         chan struct{}
+	rejectionSem       chan struct{}
 	wg                 sync.WaitGroup
 	execMutex          sync.Mutex
 	admissionMu        sync.Mutex
@@ -60,13 +62,17 @@ type serviceRunner struct {
 }
 
 var (
-	flushNamedPipeBuffers = windows.FlushFileBuffers
-	disconnectNamedPipe   = windows.DisconnectNamedPipe
-	streamPollSleep       = 20 * time.Millisecond
+	flushNamedPipeBuffers   = windows.FlushFileBuffers
+	disconnectNamedPipe     = windows.DisconnectNamedPipe
+	streamPollSleep         = 20 * time.Millisecond
+	pipeRequestReadTimeout  = 30 * time.Second
+	pipeRequestPollInterval = 20 * time.Millisecond
 )
 
 const (
 	maxConcurrentPipeHandlers    = 32
+	maxConcurrentPipeRejections  = 4
+	maxPipeRequestBytes          = 64 * 1024
 	trackedOperationsMaxCount    = 512
 	trackedCompletedOperationTTL = 24 * time.Hour
 )
@@ -89,6 +95,7 @@ func newServiceRunner(cfg config.Configuration, managedRun managed.RunFunc, mana
 		managedRun:         managedRun,
 		queue:              make(chan queuedCommand),
 		handlerSem:         make(chan struct{}, maxConcurrentPipeHandlers),
+		rejectionSem:       make(chan struct{}, maxConcurrentPipeRejections),
 		catalogSignal:      make(chan struct{}, 1),
 		pipeFailure:        make(chan error, 1),
 		catalogRefresh:     catalogRefreshState{Status: catalogRefreshIdle},
@@ -371,21 +378,47 @@ func (sr *serviceRunner) serveNamedPipe(ctx context.Context, pipePath string, fi
 					<-sr.handlerSem
 				}()
 				file := os.NewFile(uintptr(connectedHandle), pipePath)
-				sr.handlePipeCommand(ctx, file)
-				sr.flushAndDisconnectNamedPipe(connectedHandle)
+				if sr.handleConnectedPipeCommand(ctx, file, connectedHandle) {
+					sr.flushAndDisconnectNamedPipe(connectedHandle)
+				} else {
+					sr.disconnectNamedPipe(connectedHandle)
+				}
 				_ = file.Close()
 			}(handle)
 		default:
-			// The listener owns the overload response and this handle.
 			if err := ctx.Err(); err != nil {
 				_ = windows.CloseHandle(handle)
 				return err
 			}
+			sr.rejectOverloadedConnection(ctx, pipePath, handle)
+		}
+	}
+}
+
+func (sr *serviceRunner) rejectOverloadedConnection(ctx context.Context, pipePath string, handle windows.Handle) {
+	select {
+	case sr.rejectionSem <- struct{}{}:
+		if err := sr.trackActiveConnection(ctx, handle); err != nil {
+			<-sr.rejectionSem
+			_ = windows.CloseHandle(handle)
+			return
+		}
+		sr.wg.Add(1)
+		go func() {
+			defer sr.wg.Done()
+			defer func() {
+				sr.untrackActiveConnection(handle)
+				<-sr.rejectionSem
+			}()
 			file := os.NewFile(uintptr(handle), pipePath)
 			writeErrorEnvelope(file, "", actionStreamOperationStatus, "", "server_busy", "service is busy; retry shortly")
 			sr.flushAndDisconnectNamedPipe(handle)
 			_ = file.Close()
-		}
+		}()
+	default:
+		// Keep accepting when clients also stall on overload responses.
+		sr.disconnectNamedPipe(handle)
+		_ = windows.CloseHandle(handle)
 	}
 }
 
@@ -396,6 +429,10 @@ func (sr *serviceRunner) flushAndDisconnectNamedPipe(handle windows.Handle) {
 		gorillalog.Warn("failed to flush named pipe buffers:", err)
 	}
 
+	sr.disconnectNamedPipe(handle)
+}
+
+func (sr *serviceRunner) disconnectNamedPipe(handle windows.Handle) {
 	if err := disconnectNamedPipe(handle); err != nil &&
 		!errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED) &&
 		!errors.Is(err, windows.ERROR_BROKEN_PIPE) &&
@@ -404,7 +441,78 @@ func (sr *serviceRunner) flushAndDisconnectNamedPipe(handle windows.Handle) {
 	}
 }
 
+var errPipeRequestTooLarge = errors.New("named pipe request exceeds size limit")
+
+type pipeDeadlineReader struct {
+	file     *os.File
+	deadline time.Time
+}
+
+func (r pipeDeadlineReader) Read(p []byte) (int, error) {
+	for {
+		if !time.Now().Before(r.deadline) {
+			return 0, os.ErrDeadlineExceeded
+		}
+		n, err := r.file.Read(p)
+		if n > 0 && errors.Is(err, windows.ERROR_MORE_DATA) {
+			return n, nil
+		}
+		if !errors.Is(err, windows.ERROR_NO_DATA) {
+			return n, err
+		}
+		time.Sleep(pipeRequestPollInterval)
+	}
+}
+
+func decodeBoundedPipeRequest(reader io.Reader, req *serviceEnvelope[json.RawMessage]) error {
+	limited := &io.LimitedReader{R: reader, N: maxPipeRequestBytes + 1}
+	decoder := json.NewDecoder(limited)
+	err := decoder.Decode(req)
+	if decoder.InputOffset() > maxPipeRequestBytes || (err != nil && limited.N == 0) {
+		return errPipeRequestTooLarge
+	}
+	return err
+}
+
+func (sr *serviceRunner) handleConnectedPipeCommand(ctx context.Context, file *os.File, handle windows.Handle) bool {
+	readMode := uint32(windows.PIPE_READMODE_BYTE | windows.PIPE_NOWAIT)
+	if err := windows.SetNamedPipeHandleState(handle, &readMode, nil, nil); err != nil {
+		gorillalog.Warn("failed to set named pipe request read mode:", err)
+		writeErrorEnvelope(file, "", "", "", "internal_error", "internal service error")
+		return false
+	}
+
+	flush := true
+	readRequest := func(req *serviceEnvelope[json.RawMessage]) error {
+		err := decodeBoundedPipeRequest(pipeDeadlineReader{
+			file:     file,
+			deadline: time.Now().Add(pipeRequestReadTimeout),
+		}, req)
+		waitMode := uint32(windows.PIPE_READMODE_MESSAGE | windows.PIPE_WAIT)
+		if restoreErr := windows.SetNamedPipeHandleState(handle, &waitMode, nil, nil); restoreErr != nil {
+			flush = false
+			return fmt.Errorf("restore named pipe read mode: %w", restoreErr)
+		}
+		if err != nil {
+			flush = false
+		}
+		return err
+	}
+	sr.handlePipeCommandWithReader(ctx, file, readRequest)
+	return flush
+}
+
 func (sr *serviceRunner) handlePipeCommand(ctx context.Context, file *os.File) {
+	sr.handlePipeCommandWithReader(ctx, file, func(req *serviceEnvelope[json.RawMessage]) error {
+		return json.NewDecoder(file).Decode(req)
+	})
+}
+
+func (sr *serviceRunner) handlePipeCommandWithReader(
+	ctx context.Context,
+	file *os.File,
+	readRequest func(*serviceEnvelope[json.RawMessage]) error,
+) {
 	startedAt := time.Now()
 	result := "error"
 	var req serviceEnvelope[json.RawMessage]
@@ -426,10 +534,16 @@ func (sr *serviceRunner) handlePipeCommand(ctx context.Context, file *os.File) {
 		)
 	}()
 
-	if err := json.NewDecoder(file).Decode(&req); err != nil {
+	if err := readRequest(&req); err != nil {
 		result = "error"
 		gorillalog.Warn("failed to decode named pipe request:", err)
-		writeErrorEnvelope(file, "", "", "", "invalid_request", "invalid JSON request body")
+		message := "invalid JSON request body"
+		if errors.Is(err, errPipeRequestTooLarge) {
+			message = fmt.Sprintf("request body exceeds %d bytes", maxPipeRequestBytes)
+		} else if errors.Is(err, os.ErrDeadlineExceeded) {
+			message = "request body was not received before the deadline"
+		}
+		writeErrorEnvelope(file, "", "", "", "invalid_request", message)
 		return
 	}
 

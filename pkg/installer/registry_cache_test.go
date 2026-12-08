@@ -34,6 +34,8 @@ func TestInstallResultInvalidatesRegistryCacheAfterMutationAttempt(t *testing.T)
 	}{
 		{name: "install succeeds", action: "install"},
 		{name: "install partially fails", action: "install", err: errors.New("exit code 1")},
+		{name: "update succeeds", action: "update"},
+		{name: "update partially fails", action: "update", err: errors.New("exit code 1")},
 		{name: "uninstall succeeds", action: "uninstall"},
 		{name: "uninstall partially fails", action: "uninstall", err: errors.New("exit code 1")},
 	} {

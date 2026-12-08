@@ -73,8 +73,8 @@ func prepareManagedExecution(cfg config.Configuration) (managedrun.PreparedConte
 		return managedrun.PreparedContext{}, fmt.Errorf("unable to retrieve catalog: %w", err)
 	}
 
-	// Each managed execution gets fresh registry evidence while still sharing a
-	// single enumeration across all checks performed during that execution.
+	// Checks share fresh registry evidence until an install or uninstall attempt
+	// invalidates it.
 	statusResetRegistryCacheFunc()
 
 	return managedrun.PreparedContext{

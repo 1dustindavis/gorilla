@@ -518,6 +518,8 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 			// Check only mode doesn't perform any action, return
 			return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeSucceeded, Message: "Check only enabled"}
 		} else {
+			// Installation and scripts may change registry evidence, even when they fail.
+			defer status.ResetRegistryCache()
 			// Compile the item's URL
 			itemURL := urlPackages + item.Installer.Location
 			// Run PreInstall_Script if needed
@@ -561,6 +563,8 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 			// Check only mode doesn't perform any action, return
 			return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeSucceeded, Message: "Check only enabled"}
 		} else {
+			// Uninstallers may change registry evidence before returning an error.
+			defer status.ResetRegistryCache()
 			// Compile the item's URL
 			itemURL := urlPackages + item.Uninstaller.Location
 			// Run the installer

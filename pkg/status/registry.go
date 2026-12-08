@@ -30,73 +30,76 @@ func checkValues(values []string) (valuesExist bool) {
 }
 
 func getUninstallKeys() (installedItems map[string]RegistryApplication, checkErr error) {
-	// Initialize the map we will add any values to
-	installedItems = make(map[string]RegistryApplication)
-
 	// Both Uninstall paths (64 & 32 bits apps)
 	regPaths := []string{`Software\Microsoft\Windows\CurrentVersion\Uninstall`,
 		`Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall`}
+	return getUninstallKeysFrom(registry.LOCAL_MACHINE, regPaths)
+}
+
+func getUninstallKeysFrom(root registry.Key, regPaths []string) (installedItems map[string]RegistryApplication, checkErr error) {
+	installedItems = make(map[string]RegistryApplication)
 
 	for _, regPath := range regPaths {
-
-		// Get the Uninstall key from HKLM
-		key, checkErr := registry.OpenKey(registry.LOCAL_MACHINE, regPath, registry.READ)
+		key, checkErr := registry.OpenKey(root, regPath, registry.READ)
 		if checkErr != nil {
 			gorillalog.Warn("Unable to read registry key:", checkErr)
 			return installedItems, checkErr
 		}
-		defer key.Close()
-
 		// Get all the subkeys under Uninstall
 		subKeys, checkErr := key.ReadSubKeyNames(0)
+		key.Close()
 		if checkErr != nil {
 			gorillalog.Warn("Unable to read registry sub keys:", checkErr)
 			return installedItems, checkErr
 		}
 
-		// Get the details of each subkey and add them to a map of `RegistryApplication`
 		for _, item := range subKeys {
-
-			//  installedItem is the struct we will store each application in
-			var installedItem RegistryApplication
 			itemKeyName := regPath + `\` + item
-			itemKey, checkErr := registry.OpenKey(registry.LOCAL_MACHINE, itemKeyName, registry.READ)
-			if checkErr != nil {
-				gorillalog.Warn("Unable to read registry key:", checkErr)
-				return installedItems, checkErr
+			installedItem, found, err := readUninstallKey(root, itemKeyName)
+			if err != nil {
+				return installedItems, err
 			}
-			defer itemKey.Close()
-
-			// Put the names of all the values in a slice
-			itemValues, checkErr := itemKey.ReadValueNames(0)
-			if checkErr != nil {
-				gorillalog.Warn("Unable to read registry value names:", checkErr)
-				return installedItems, checkErr
+			if !found {
+				continue
 			}
-
-			// If checkValues() returns true, add the values to our struct
-			if checkValues(itemValues) {
-				installedItem.Key = itemKeyName
-				installedItem.Name, _, checkErr = itemKey.GetStringValue("DisplayName")
-				if checkErr != nil {
-					gorillalog.Warn("Unable to read DisplayName", checkErr)
-					return installedItems, checkErr
-				}
-
-				installedItem.Version, _, checkErr = itemKey.GetStringValue("DisplayVersion")
-				if checkErr != nil {
-					gorillalog.Warn("Unable to read DisplayVersion", checkErr)
-					return installedItems, checkErr
-				}
-
-				installedItem.Uninstall, _, checkErr = itemKey.GetStringValue("UninstallString")
-				if checkErr != nil {
-					gorillalog.Warn("Unable to read UninstallString", checkErr)
-					return installedItems, checkErr
-				}
-				installedItems[installedItem.Name] = installedItem
-			}
+			installedItems[installedItem.Key] = installedItem
 		}
 	}
 	return installedItems, checkErr
+}
+
+func readUninstallKey(root registry.Key, itemKeyName string) (RegistryApplication, bool, error) {
+	itemKey, err := registry.OpenKey(root, itemKeyName, registry.READ)
+	if err != nil {
+		gorillalog.Warn("Unable to read registry key:", err)
+		return RegistryApplication{}, false, err
+	}
+	defer itemKey.Close()
+
+	itemValues, err := itemKey.ReadValueNames(0)
+	if err != nil {
+		gorillalog.Warn("Unable to read registry value names:", err)
+		return RegistryApplication{}, false, err
+	}
+	if !checkValues(itemValues) {
+		return RegistryApplication{}, false, nil
+	}
+
+	installedItem := RegistryApplication{Key: itemKeyName}
+	installedItem.Name, _, err = itemKey.GetStringValue("DisplayName")
+	if err != nil {
+		gorillalog.Warn("Unable to read DisplayName", err)
+		return RegistryApplication{}, false, err
+	}
+	installedItem.Version, _, err = itemKey.GetStringValue("DisplayVersion")
+	if err != nil {
+		gorillalog.Warn("Unable to read DisplayVersion", err)
+		return RegistryApplication{}, false, err
+	}
+	installedItem.Uninstall, _, err = itemKey.GetStringValue("UninstallString")
+	if err != nil {
+		gorillalog.Warn("Unable to read UninstallString", err)
+		return RegistryApplication{}, false, err
+	}
+	return installedItem, true, nil
 }

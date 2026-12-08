@@ -105,11 +105,11 @@ func route(cfg config.Configuration) error {
 		case "listoptionalinstalls":
 			fmt.Println("none")
 		case "installitem":
-			fmt.Println("InstallItem command completed successfully")
+			fmt.Println("InstallItem accepted by service")
 		case "removeitem":
-			fmt.Println("RemoveItem command completed successfully")
+			fmt.Println("RemoveItem accepted by service")
 		case "streamoperationstatus":
-			fmt.Println("StreamOperationStatus command completed successfully")
+			fmt.Println("StreamOperationStatus acknowledged by service")
 		default:
 			fmt.Println("Service command completed successfully")
 		}

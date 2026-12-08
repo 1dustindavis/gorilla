@@ -16,6 +16,11 @@ import (
 )
 
 func sendCommand(cfg config.Configuration, cmd Command) (CommandResponse, error) {
+	requestEnvelope, err := makeRequestEnvelope(cmd)
+	if err != nil {
+		return CommandResponse{}, err
+	}
+
 	pipePath := servicePipePath(cfg.ServicePipeName)
 	conn, err := openPipe(pipePath, 30*time.Second)
 	if err != nil {
@@ -25,11 +30,6 @@ func sendCommand(cfg config.Configuration, cmd Command) (CommandResponse, error)
 		_ = conn.Close()
 	}()
 
-	requestEnvelope, err := makeRequestEnvelope(cmd)
-	if err != nil {
-		return CommandResponse{}, err
-	}
-
 	if err := json.NewEncoder(conn).Encode(requestEnvelope); err != nil {
 		return CommandResponse{}, fmt.Errorf("failed to send service command: %w", err)
 	}
@@ -37,6 +37,9 @@ func sendCommand(cfg config.Configuration, cmd Command) (CommandResponse, error)
 	var rawResp serviceEnvelope[json.RawMessage]
 	if err := json.NewDecoder(conn).Decode(&rawResp); err != nil {
 		return CommandResponse{}, fmt.Errorf("failed to decode service response: %w", err)
+	}
+	if err := validateResponseEnvelope(rawResp, requestEnvelope); err != nil {
+		return CommandResponse{}, err
 	}
 
 	switch rawResp.MessageType {
@@ -58,6 +61,41 @@ func sendCommand(cfg config.Configuration, cmd Command) (CommandResponse, error)
 	default:
 		return CommandResponse{}, fmt.Errorf("unsupported service messageType %q", rawResp.MessageType)
 	}
+}
+
+func validateResponseEnvelope[T any](raw serviceEnvelope[json.RawMessage], request serviceEnvelope[T]) error {
+	if raw.Version != pipeProtocolVersion {
+		return fmt.Errorf("unsupported service protocol version %q", raw.Version)
+	}
+	if _, err := time.Parse(time.RFC3339, raw.TimestampUTC); err != nil {
+		return fmt.Errorf("invalid service response timestamp %q: %w", raw.TimestampUTC, err)
+	}
+
+	// Errors emitted before the service reads a request may not have correlation
+	// fields. Validate them when present without hiding useful server-busy errors.
+	if raw.MessageType == messageTypeError {
+		if raw.Operation != "" && raw.Operation != request.Operation {
+			return fmt.Errorf("unexpected service response operation %q, want %q", raw.Operation, request.Operation)
+		}
+		if raw.RequestID != "" && raw.RequestID != request.RequestID {
+			return fmt.Errorf("unexpected service response requestId %q, want %q", raw.RequestID, request.RequestID)
+		}
+		if raw.OperationID != "" && request.OperationID != "" && raw.OperationID != request.OperationID {
+			return fmt.Errorf("unexpected service response operationId %q, want %q", raw.OperationID, request.OperationID)
+		}
+		return nil
+	}
+
+	if raw.Operation != request.Operation {
+		return fmt.Errorf("unexpected service response operation %q, want %q", raw.Operation, request.Operation)
+	}
+	if raw.RequestID != request.RequestID {
+		return fmt.Errorf("unexpected service response requestId %q, want %q", raw.RequestID, request.RequestID)
+	}
+	if request.OperationID != "" && raw.OperationID != request.OperationID {
+		return fmt.Errorf("unexpected service response operationId %q, want %q", raw.OperationID, request.OperationID)
+	}
+	return nil
 }
 
 func servicePipePath(pipeName string) string {
@@ -145,9 +183,10 @@ func mapEnvelopeToCommandResponse(raw serviceEnvelope[json.RawMessage]) (Command
 		}
 		items := make([]string, 0, len(payload.Items))
 		for _, item := range payload.Items {
-			if strings.TrimSpace(item.ItemName) != "" {
-				items = append(items, item.ItemName)
+			if strings.TrimSpace(item.ItemName) == "" {
+				return CommandResponse{}, errors.New("service response contains an optional install without an itemName")
 			}
+			items = append(items, item.ItemName)
 		}
 		slices.Sort(items)
 		resp.Items = items
@@ -160,6 +199,13 @@ func mapEnvelopeToCommandResponse(raw serviceEnvelope[json.RawMessage]) (Command
 		if !payload.Accepted {
 			return CommandResponse{}, errors.New("service did not accept operation")
 		}
+		if strings.TrimSpace(raw.OperationID) == "" {
+			return CommandResponse{}, errors.New("service accepted operation without an operationId")
+		}
+		if _, err := time.Parse(time.RFC3339, payload.QueuedAtUTC); err != nil {
+			return CommandResponse{}, fmt.Errorf("invalid operation queuedAtUtc %q: %w", payload.QueuedAtUTC, err)
+		}
+		resp.Message = fmt.Sprintf("%s accepted by service", raw.Operation)
 		return resp, nil
 	case actionStreamOperationStatus:
 		payload, err := decodeEnvelopePayload[streamOperationStatusAckResponse](raw.Payload)
@@ -168,6 +214,9 @@ func mapEnvelopeToCommandResponse(raw serviceEnvelope[json.RawMessage]) (Command
 		}
 		if !payload.StreamAccepted {
 			return CommandResponse{}, errors.New("service rejected stream request")
+		}
+		if strings.TrimSpace(raw.OperationID) == "" {
+			return CommandResponse{}, errors.New("service acknowledged stream without an operationId")
 		}
 		resp.Message = "StreamOperationStatus acknowledged by service"
 		return resp, nil

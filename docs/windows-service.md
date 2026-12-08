@@ -67,6 +67,10 @@ gorilla.exe -S RemoveItem:VLC
 gorilla.exe -S StreamOperationStatus:<operationId>
 ```
 
+`InstallItem` and `RemoveItem` report acceptance and an `operationId`; acceptance
+means the service queued the request, not that installation or removal finished.
+`StreamOperationStatus` reports only that the status stream was acknowledged.
+
 Process logs are written to `<app_data_path>\gorilla.log`, which defaults to `%ProgramData%\gorilla\gorilla.log`.
 
 `ListOptionalInstalls` resolves effective optional assignments using manifest and

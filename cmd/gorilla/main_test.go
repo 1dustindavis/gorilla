@@ -364,7 +364,7 @@ func TestRouteServiceActionPrintsSuccess(t *testing.T) {
 	}
 }
 
-func TestRouteServiceCommandPrintsSuccessWhenNoItems(t *testing.T) {
+func TestRouteServiceCommandPrintsTruthfulAcknowledgement(t *testing.T) {
 	resetMainHooks()
 	defer resetMainHooks()
 
@@ -372,15 +372,26 @@ func TestRouteServiceCommandPrintsSuccessWhenNoItems(t *testing.T) {
 		return service.CommandResponse{Status: "ok"}, nil
 	}
 
-	stdout := captureStdout(t, func() {
-		err := route(config.Configuration{ServiceCommand: "InstallItem:GoogleChrome"})
-		if err != nil {
-			t.Fatalf("unexpected route error: %v", err)
-		}
-	})
-
-	if !strings.Contains(stdout, "InstallItem command completed successfully") {
-		t.Fatalf("expected stdout to include success message, got %q", stdout)
+	tests := []struct {
+		command string
+		want    string
+	}{
+		{command: "InstallItem:GoogleChrome", want: "InstallItem accepted by service"},
+		{command: "RemoveItem:GoogleChrome", want: "RemoveItem accepted by service"},
+		{command: "StreamOperationStatus:operation-1", want: "StreamOperationStatus acknowledged by service"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.command, func(t *testing.T) {
+			stdout := captureStdout(t, func() {
+				err := route(config.Configuration{ServiceCommand: tc.command})
+				if err != nil {
+					t.Fatalf("unexpected route error: %v", err)
+				}
+			})
+			if !strings.Contains(stdout, tc.want) {
+				t.Fatalf("expected stdout to include %q, got %q", tc.want, stdout)
+			}
+		})
 	}
 }
 

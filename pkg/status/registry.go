@@ -62,11 +62,7 @@ func getUninstallKeysFrom(root registry.Key, regPaths []string) (installedItems 
 			if !found {
 				continue
 			}
-			cacheKey := installedItem.Name
-			if _, exists := installedItems[cacheKey]; exists {
-				cacheKey = installedItem.Key
-			}
-			installedItems[cacheKey] = installedItem
+			installedItems[installedItem.Key] = installedItem
 		}
 	}
 	return installedItems, checkErr

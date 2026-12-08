@@ -35,7 +35,9 @@ type WindowsMetadata struct {
 }
 
 var (
-	// RegistryItems contains the status of all of the applications in the registry
+	// RegistryItems contains the status of all of the applications in the registry.
+	// Detection and invalidation must be serialized because this cache is mutable
+	// and unsynchronized.
 	RegistryItems map[string]RegistryApplication
 
 	// Abstracted functions so we can override these in unit tests

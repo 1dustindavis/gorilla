@@ -10,7 +10,7 @@ import (
 	registry "golang.org/x/sys/windows/registry"
 )
 
-func TestGetUninstallKeysPreservesDuplicateDisplayNames(t *testing.T) {
+func TestGetUninstallKeysUsesFullPathsForDuplicateDisplayNames(t *testing.T) {
 	base := fmt.Sprintf(`Software\GorillaTests\Registry-%d`, time.Now().UnixNano())
 	uninstallPath := base + `\Uninstall`
 	t.Cleanup(func() {
@@ -45,6 +45,12 @@ func TestGetUninstallKeysPreservesDuplicateDisplayNames(t *testing.T) {
 	}
 	if len(items) != 2 {
 		t.Fatalf("duplicate display names collapsed into %d item(s): %#v", len(items), items)
+	}
+	for i := range 2 {
+		path := fmt.Sprintf(`%s\Item%d`, uninstallPath, i)
+		if _, ok := items[path]; !ok {
+			t.Fatalf("registry item missing full-path key %q: %#v", path, items)
+		}
 	}
 
 	RegistryItems = items

@@ -28,25 +28,43 @@ func TestInstallResultInvalidatesRegistryCacheAfterMutationAttempt(t *testing.T)
 	}
 
 	for _, tc := range []struct {
-		name   string
-		action string
-		err    error
+		name    string
+		action  string
+		err     error
+		outcome Outcome
 	}{
-		{name: "install succeeds", action: "install"},
-		{name: "install partially fails", action: "install", err: errors.New("exit code 1")},
-		{name: "update succeeds", action: "update"},
-		{name: "update partially fails", action: "update", err: errors.New("exit code 1")},
-		{name: "uninstall succeeds", action: "uninstall"},
-		{name: "uninstall partially fails", action: "uninstall", err: errors.New("exit code 1")},
+		{name: "install succeeds", action: "install", outcome: OutcomeSucceeded},
+		{name: "install partially fails", action: "install", err: errors.New("exit code 1"), outcome: OutcomeFailed},
+		{name: "update succeeds", action: "update", outcome: OutcomeSucceeded},
+		{name: "update partially fails", action: "update", err: errors.New("exit code 1"), outcome: OutcomeFailed},
+		{name: "uninstall succeeds", action: "uninstall", outcome: OutcomeSucceeded},
+		{name: "uninstall partially fails", action: "uninstall", err: errors.New("exit code 1"), outcome: OutcomeFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			status.RegistryItems = map[string]status.RegistryApplication{
 				"example": {Name: "Example", Version: "1.0"},
 			}
-			installItemFunc = func(catalog.Item, string, string) (string, error) { return "", tc.err }
-			uninstallItemFunc = func(catalog.Item, string, string) (string, error) { return "", tc.err }
+			installCalls, uninstallCalls := 0, 0
+			installItemFunc = func(catalog.Item, string, string) (string, error) {
+				installCalls++
+				return "", tc.err
+			}
+			uninstallItemFunc = func(catalog.Item, string, string) (string, error) {
+				uninstallCalls++
+				return "", tc.err
+			}
 
-			InstallResult(item, tc.action, "", "", false)
+			result := InstallResult(item, tc.action, "", "", false)
+			if result.Outcome != tc.outcome {
+				t.Fatalf("%s outcome=%q, want %q", tc.action, result.Outcome, tc.outcome)
+			}
+			if tc.action == "uninstall" {
+				if installCalls != 0 || uninstallCalls != 1 {
+					t.Fatalf("install calls=%d, uninstall calls=%d", installCalls, uninstallCalls)
+				}
+			} else if installCalls != 1 || uninstallCalls != 0 {
+				t.Fatalf("install calls=%d, uninstall calls=%d", installCalls, uninstallCalls)
+			}
 			if status.RegistryItems != nil {
 				t.Fatalf("registry cache survived %s attempt: %#v", tc.action, status.RegistryItems)
 			}

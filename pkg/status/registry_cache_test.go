@@ -96,16 +96,27 @@ func TestResetRegistryCacheStartsFreshSnapshot(t *testing.T) {
 	calls := 0
 	getRegistryItems = func() (map[string]RegistryApplication, error) {
 		calls++
-		return map[string]RegistryApplication{}, nil
+		version := "1"
+		if calls > 1 {
+			version = "2"
+		}
+		return map[string]RegistryApplication{
+			"example": {Name: "Example", Version: version},
+		}, nil
 	}
-	if _, err := registrySnapshot(); err != nil {
+	first, err := registrySnapshot()
+	if err != nil {
 		t.Fatal(err)
 	}
 	ResetRegistryCache()
-	if _, err := registrySnapshot(); err != nil {
+	second, err := registrySnapshot()
+	if err != nil {
 		t.Fatal(err)
 	}
 	if calls != 2 {
 		t.Fatalf("registry loader called %d times, want 2", calls)
+	}
+	if first["example"].Version != "1" || second["example"].Version != "2" {
+		t.Fatalf("registry reset returned stale snapshots: first=%#v second=%#v", first, second)
 	}
 }

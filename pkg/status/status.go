@@ -39,9 +39,28 @@ var (
 	RegistryItems map[string]RegistryApplication
 
 	// Abstracted functions so we can override these in unit tests
-	execCommand = exec.Command
-	runProcess  = subprocess.Run
+	execCommand      = exec.Command
+	runProcess       = subprocess.Run
+	getRegistryItems = getUninstallKeys
 )
+
+func registrySnapshot() (map[string]RegistryApplication, error) {
+	if RegistryItems != nil {
+		return RegistryItems, nil
+	}
+
+	items, err := getRegistryItems()
+	if err != nil {
+		// Enumeration errors may include partial data. Keep the cache empty so
+		// the next check retries instead of treating that data as authoritative.
+		return nil, err
+	}
+	if items == nil {
+		items = make(map[string]RegistryApplication)
+	}
+	RegistryItems = items
+	return RegistryItems, nil
+}
 
 func logCommandResult(result subprocess.Result) {
 	gorillalog.Debug("stdout:", result.Stdout)
@@ -70,13 +89,13 @@ func checkRegistryEvidence(catalogItem catalog.Item, installType string) (action
 	}
 
 	gorillalog.Debug("Check registry version:", checkReg.Version)
-	// If needed, populate applications status from the registry
-	if len(RegistryItems) == 0 {
-		RegistryItems, checkErr = getUninstallKeys()
+	registryItems, checkErr := registrySnapshot()
+	if checkErr != nil {
+		return true, false, "", checkErr
 	}
 
 	var versionMatch bool
-	for _, regItem := range RegistryItems {
+	for _, regItem := range registryItems {
 		// Check if the catalog name is in the registry
 		if strings.Contains(regItem.Name, checkReg.Name) {
 			installed = true
@@ -387,15 +406,13 @@ func observeRegistry(catalogItem catalog.Item, installType string) (Observation,
 	if err != nil {
 		return observation(DetectionFailed, "", "check_failed", true), err
 	}
-	if len(RegistryItems) == 0 {
-		RegistryItems, err = getUninstallKeys()
-		if err != nil {
-			return observation(DetectionFailed, "", "check_failed", true), err
-		}
+	registryItems, err := registrySnapshot()
+	if err != nil {
+		return observation(DetectionFailed, "", "check_failed", true), err
 	}
 
 	matches := make([]RegistryApplication, 0, 1)
-	for _, item := range RegistryItems {
+	for _, item := range registryItems {
 		if strings.Contains(item.Name, checkReg.Name) {
 			matches = append(matches, item)
 		}

@@ -154,12 +154,13 @@ func TestSendCommandReturnsTruthfulMutationAcceptance(t *testing.T) {
 	}
 }
 
-func TestSendCommandPreservesUncorrelatedServerBusyError(t *testing.T) {
+func TestSendCommandPreservesBestEffortServerBusyError(t *testing.T) {
 	cmd := Command{Action: actionListOptionalInstalls}
 	err := sendCraftedClientResponse(t, cmd, func(serviceEnvelope[json.RawMessage]) serviceEnvelope[any] {
 		return serviceEnvelope[any]{
 			Version:      pipeProtocolVersion,
 			MessageType:  messageTypeError,
+			Operation:    actionStreamOperationStatus,
 			TimestampUTC: nowRFC3339UTC(),
 			Payload: errorResponsePayload{
 				ErrorCode:    "server_busy",

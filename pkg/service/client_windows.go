@@ -71,18 +71,9 @@ func validateResponseEnvelope[T any](raw serviceEnvelope[json.RawMessage], reque
 		return fmt.Errorf("invalid service response timestamp %q: %w", raw.TimestampUTC, err)
 	}
 
-	// Errors emitted before the service reads a request may not have correlation
-	// fields. Validate them when present without hiding useful server-busy errors.
+	// Errors emitted before the service reads a request have only best-effort
+	// correlation. Preserve their useful payload after validating the v1 header.
 	if raw.MessageType == messageTypeError {
-		if raw.Operation != "" && raw.Operation != request.Operation {
-			return fmt.Errorf("unexpected service response operation %q, want %q", raw.Operation, request.Operation)
-		}
-		if raw.RequestID != "" && raw.RequestID != request.RequestID {
-			return fmt.Errorf("unexpected service response requestId %q, want %q", raw.RequestID, request.RequestID)
-		}
-		if raw.OperationID != "" && request.OperationID != "" && raw.OperationID != request.OperationID {
-			return fmt.Errorf("unexpected service response operationId %q, want %q", raw.OperationID, request.OperationID)
-		}
 		return nil
 	}
 

@@ -136,21 +136,93 @@ func TestSendCommandRejectsInvalidSuccessEnvelopes(t *testing.T) {
 	}
 }
 
-func TestSendCommandReturnsTruthfulMutationAcceptance(t *testing.T) {
-	cmd := Command{Action: actionInstallItem, Items: []string{"Example"}}
-	pipeName, serverDone := startCraftedClientServer(t, func(req serviceEnvelope[json.RawMessage]) serviceEnvelope[any] {
-		return validClientResponse(req)
-	})
+func TestSendCommandReturnsTruthfulAcknowledgements(t *testing.T) {
+	tests := []struct {
+		name            string
+		cmd             Command
+		wantOperationID string
+		wantMessage     string
+	}{
+		{
+			name:            "install accepted",
+			cmd:             Command{Action: actionInstallItem, Items: []string{"Example"}},
+			wantOperationID: "operation-1",
+			wantMessage:     "InstallItem accepted by service",
+		},
+		{
+			name:            "remove accepted",
+			cmd:             Command{Action: actionRemoveItem, Items: []string{"Example"}},
+			wantOperationID: "operation-1",
+			wantMessage:     "RemoveItem accepted by service",
+		},
+		{
+			name:            "stream acknowledged",
+			cmd:             Command{Action: actionStreamOperationStatus, Items: []string{"operation-stream"}},
+			wantOperationID: "operation-stream",
+			wantMessage:     "StreamOperationStatus acknowledged by service",
+		},
+	}
 
-	resp, err := sendCommand(config.Configuration{ServicePipeName: pipeName}, cmd)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			pipeName, serverDone := startCraftedClientServer(t, func(req serviceEnvelope[json.RawMessage]) serviceEnvelope[any] {
+				return validClientResponse(req)
+			})
+			resp, err := sendCommand(config.Configuration{ServicePipeName: pipeName}, tc.cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.OperationID != tc.wantOperationID || resp.Message != tc.wantMessage {
+				t.Fatalf("unexpected acknowledgement response: %+v", resp)
+			}
+			if err := <-serverDone; err != nil {
+				t.Fatalf("server failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestMapListOptionalInstallsRequiresItemsArray(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload json.RawMessage
+	}{
+		{name: "missing payload"},
+		{name: "null payload", payload: json.RawMessage(`null`)},
+		{name: "empty object", payload: json.RawMessage(`{}`)},
+		{name: "null items", payload: json.RawMessage(`{"items":null}`)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := mapEnvelopeToCommandResponse(serviceEnvelope[json.RawMessage]{
+				Operation: actionListOptionalInstalls,
+				Payload:   tc.payload,
+			})
+			if err == nil || !strings.Contains(err.Error(), "missing the optional install items array") {
+				t.Fatalf("map error=%v", err)
+			}
+		})
+	}
+
+	resp, err := mapEnvelopeToCommandResponse(serviceEnvelope[json.RawMessage]{
+		Operation: actionListOptionalInstalls,
+		Payload:   json.RawMessage(`{"items":[]}`),
+	})
+	if err != nil || resp.Items == nil || len(resp.Items) != 0 {
+		t.Fatalf("explicit empty items response=%+v, error=%v", resp, err)
+	}
+}
+
+func TestMapListOptionalInstallsReportsUnavailableSnapshot(t *testing.T) {
+	resp, err := mapEnvelopeToCommandResponse(serviceEnvelope[json.RawMessage]{
+		Operation: actionListOptionalInstalls,
+		Payload:   json.RawMessage(`{"items":[],"snapshotAvailable":false}`),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.OperationID != "operation-1" || resp.Message != "InstallItem accepted by service" {
-		t.Fatalf("unexpected acceptance response: %+v", resp)
-	}
-	if err := <-serverDone; err != nil {
-		t.Fatalf("server failed: %v", err)
+	if resp.Message != "App Catalog snapshot unavailable" {
+		t.Fatalf("unavailable snapshot response: %+v", resp)
 	}
 }
 

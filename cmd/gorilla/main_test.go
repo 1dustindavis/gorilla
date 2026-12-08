@@ -368,28 +368,28 @@ func TestRouteServiceCommandPrintsTruthfulAcknowledgement(t *testing.T) {
 	resetMainHooks()
 	defer resetMainHooks()
 
-	sendServiceCommandFunc = func(cfg config.Configuration, spec string) (service.CommandResponse, error) {
-		return service.CommandResponse{Status: "ok"}, nil
-	}
-
 	tests := []struct {
 		command string
-		want    string
+		message string
 	}{
-		{command: "InstallItem:GoogleChrome", want: "InstallItem accepted by service"},
-		{command: "RemoveItem:GoogleChrome", want: "RemoveItem accepted by service"},
-		{command: "StreamOperationStatus:operation-1", want: "StreamOperationStatus acknowledged by service"},
+		{command: "InstallItem:GoogleChrome", message: "InstallItem accepted by service"},
+		{command: "RemoveItem:GoogleChrome", message: "RemoveItem accepted by service"},
+		{command: "StreamOperationStatus:operation-1", message: "StreamOperationStatus acknowledged by service"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.command, func(t *testing.T) {
+			sendServiceCommandFunc = func(cfg config.Configuration, spec string) (service.CommandResponse, error) {
+				return service.CommandResponse{Status: "ok", OperationID: "operation-1", Message: tc.message}, nil
+			}
 			stdout := captureStdout(t, func() {
 				err := route(config.Configuration{ServiceCommand: tc.command})
 				if err != nil {
 					t.Fatalf("unexpected route error: %v", err)
 				}
 			})
-			if !strings.Contains(stdout, tc.want) {
-				t.Fatalf("expected stdout to include %q, got %q", tc.want, stdout)
+			want := "operationId: operation-1\n" + tc.message
+			if strings.TrimSpace(stdout) != want {
+				t.Fatalf("stdout=%q, want %q", strings.TrimSpace(stdout), want)
 			}
 		})
 	}
@@ -415,20 +415,38 @@ func TestRouteServiceCommandPrintsNoneForEmptyListOptionalInstalls(t *testing.T)
 	}
 }
 
-func TestRouteServiceCommandErrorDoesNotPrintItems(t *testing.T) {
+func TestRouteServiceCommandReportsUnavailableSnapshot(t *testing.T) {
 	resetMainHooks()
 	defer resetMainHooks()
 
 	sendServiceCommandFunc = func(cfg config.Configuration, spec string) (service.CommandResponse, error) {
-		return service.CommandResponse{}, errors.New("boom")
+		return service.CommandResponse{Status: "ok", Message: "App Catalog snapshot unavailable"}, nil
 	}
 
 	stdout := captureStdout(t, func() {
-		err := route(config.Configuration{ServiceCommand: "ListOptionalInstalls"})
+		if err := route(config.Configuration{ServiceCommand: "ListOptionalInstalls"}); err != nil {
+			t.Fatalf("unexpected route error: %v", err)
+		}
+	})
+	if strings.TrimSpace(stdout) != "App Catalog snapshot unavailable" {
+		t.Fatalf("unexpected stdout: %q", stdout)
+	}
+}
+
+func TestRouteServiceCommandValidationErrorPrintsNoSuccess(t *testing.T) {
+	resetMainHooks()
+	defer resetMainHooks()
+
+	sendServiceCommandFunc = func(cfg config.Configuration, spec string) (service.CommandResponse, error) {
+		return service.CommandResponse{}, errors.New("unexpected service response requestId")
+	}
+
+	stdout := captureStdout(t, func() {
+		err := route(config.Configuration{ServiceCommand: "InstallItem:GoogleChrome"})
 		if err == nil {
 			t.Fatalf("expected route error")
 		}
-		if !strings.Contains(err.Error(), "boom") {
+		if !strings.Contains(err.Error(), "unexpected service response requestId") {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})

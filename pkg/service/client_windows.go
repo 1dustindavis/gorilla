@@ -172,6 +172,9 @@ func mapEnvelopeToCommandResponse(raw serviceEnvelope[json.RawMessage]) (Command
 		if err != nil {
 			return CommandResponse{}, fmt.Errorf("failed to decode ListOptionalInstalls payload: %w", err)
 		}
+		if payload.Items == nil {
+			return CommandResponse{}, errors.New("service response is missing the optional install items array")
+		}
 		items := make([]string, 0, len(payload.Items))
 		for _, item := range payload.Items {
 			if strings.TrimSpace(item.ItemName) == "" {
@@ -181,6 +184,12 @@ func mapEnvelopeToCommandResponse(raw serviceEnvelope[json.RawMessage]) (Command
 		}
 		slices.Sort(items)
 		resp.Items = items
+		if payload.SnapshotAvailable != nil && !*payload.SnapshotAvailable {
+			if len(items) != 0 {
+				return CommandResponse{}, errors.New("service returned optional install items without an available snapshot")
+			}
+			resp.Message = "App Catalog snapshot unavailable"
+		}
 		return resp, nil
 	case actionInstallItem, actionRemoveItem:
 		payload, err := decodeEnvelopePayload[operationAcceptedResponse](raw.Payload)

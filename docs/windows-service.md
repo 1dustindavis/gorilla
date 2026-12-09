@@ -69,6 +69,8 @@ gorilla.exe -S StreamOperationStatus:<operationId>
 
 `InstallItem` and `RemoveItem` report acceptance and an `operationId`; acceptance
 means the service queued the request, not that installation or removal finished.
+The service owns accepted work before replying. Operations remain queued while
+waiting for another managed run to release the execution lock.
 `StreamOperationStatus` reports only that the status stream was acknowledged.
 An explicitly unavailable catalog snapshot is reported as unavailable, not as an
 empty optional-install list. Older service responses without that field still work.

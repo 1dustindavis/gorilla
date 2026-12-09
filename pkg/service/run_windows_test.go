@@ -224,6 +224,9 @@ func TestScheduleRunAfterMutationEmitsInterruptedResult(t *testing.T) {
 	if !done {
 		t.Fatalf("expected tracked operation to be marked done")
 	}
+	if len(events) != 2 || events[0].State != "Queued" {
+		t.Fatalf("canceled operation should remain queued until terminal result: %+v", events)
+	}
 	last := events[len(events)-1]
 	if last.State != "Completed" {
 		t.Fatalf("expected terminal state Completed, got %s", last.State)

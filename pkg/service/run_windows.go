@@ -27,6 +27,7 @@ import (
 
 type queuedCommand struct {
 	cmd             Command
+	ctx             context.Context
 	result          chan queuedResult
 	scheduleTrigger string
 }
@@ -40,6 +41,7 @@ type serviceRunner struct {
 	cfg                config.Configuration
 	managedRun         managed.RunFunc
 	managedItemRun     managed.ItemRunFunc
+	beforeItemExecLock func() // Test synchronization seam.
 	queue              chan queuedCommand
 	handlerSem         chan struct{}
 	rejectionSem       chan struct{}
@@ -203,6 +205,13 @@ func (sr *serviceRunner) executeQueuedCommand(queued queuedCommand) queuedResult
 	defer sr.execMutex.Unlock()
 
 	resp, err := sr.executeCommandSafe(queued.cmd)
+	if err == nil && !resp.ReusedOperation {
+		itemName := ""
+		if len(queued.cmd.Items) > 0 {
+			itemName = queued.cmd.Items[0]
+		}
+		sr.scheduleRunAfterMutation(queued.ctx, queued.cmd.Action, resp, itemName)
+	}
 	if err != nil && queued.scheduleTrigger != "" {
 		stage := "command"
 		var runErr *serviceManagedRunError
@@ -272,6 +281,7 @@ func (sr *serviceRunner) submit(ctx context.Context, cmd Command) (CommandRespon
 }
 
 func (sr *serviceRunner) submitQueued(ctx context.Context, queued queuedCommand) (CommandResponse, error) {
+	queued.ctx = ctx
 	queued.result = make(chan queuedResult, 1)
 	select {
 	case <-ctx.Done():
@@ -629,20 +639,12 @@ func (sr *serviceRunner) handlePipeCommandWithReader(
 		return
 	}
 
-	itemName := ""
-	if cmd.Action == actionInstallItem || cmd.Action == actionRemoveItem {
-		itemName = cmd.Items[0]
-	}
-
 	if err := sr.writeSuccessEnvelope(file, req, cmd, resp); err != nil {
 		result = "error"
 		gorillalog.Warn("failed to write success envelope:", err)
 	} else {
 		result = "ok"
 		gorillalog.Debug("named pipe response sent:", req.Operation, "requestId=", req.RequestID)
-	}
-	if !resp.ReusedOperation {
-		sr.scheduleRunAfterMutation(ctx, cmd.Action, resp, itemName)
 	}
 }
 
@@ -662,17 +664,6 @@ func (sr *serviceRunner) scheduleRunAfterMutation(ctx context.Context, action st
 		if resp.CleanupPath != "" {
 			defer os.Remove(resp.CleanupPath)
 		}
-
-		inProgressState := "Installing"
-		if action == actionRemoveItem {
-			inProgressState = "Removing"
-		}
-		sr.appendOperationEvent(operationID, operationStatusEventPayload{
-			State:    inProgressState,
-			Message:  fmt.Sprintf("%s item via managed run", inProgressState),
-			ItemName: itemName,
-			Action:   appCatalogAction(action),
-		})
 
 		verified, err := sr.executeManagedItemOperation(ctx, action, itemName, resp)
 		if err != nil {

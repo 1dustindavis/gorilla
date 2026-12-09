@@ -20,6 +20,9 @@ func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action
 		runCfg = *resp.RunConfig
 	}
 
+	if sr.beforeItemExecLock != nil {
+		sr.beforeItemExecLock()
+	}
 	sr.execMutex.Lock()
 	defer sr.execMutex.Unlock()
 
@@ -44,6 +47,16 @@ func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action
 	if err := ctx.Err(); err != nil {
 		return operationResultPayload{}, err
 	}
+	inProgressState := "Installing"
+	if action == actionRemoveItem {
+		inProgressState = "Removing"
+	}
+	sr.appendOperationEvent(resp.OperationID, operationStatusEventPayload{
+		State:    inProgressState,
+		Message:  fmt.Sprintf("%s item via managed run", inProgressState),
+		ItemName: itemName,
+		Action:   appCatalogAction(action),
+	})
 	if err := reconcileServiceManagedInstalls(runCfg); err != nil {
 		return operationResultPayload{}, fmt.Errorf("reconcile service-managed installs before requested run: %w", err)
 	}

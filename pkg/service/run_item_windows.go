@@ -20,6 +20,9 @@ func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action
 		runCfg = *resp.RunConfig
 	}
 
+	if sr.beforeItemExecLock != nil {
+		sr.beforeItemExecLock()
+	}
 	sr.execMutex.Lock()
 	defer sr.execMutex.Unlock()
 

@@ -129,6 +129,7 @@ func TestExecuteQueuedCommandDoesNotScheduleRejectedMutation(t *testing.T) {
 }
 
 func TestTargetedOperationRemainsQueuedWhileExecutionLockIsHeld(t *testing.T) {
+	reachedExecutionLock := make(chan struct{})
 	sr := newServiceRunner(
 		config.Configuration{AppDataPath: t.TempDir()},
 		func(config.Configuration) (managedrun.RunResult, error) { return managedrun.RunResult{}, nil },
@@ -136,6 +137,7 @@ func TestTargetedOperationRemainsQueuedWhileExecutionLockIsHeld(t *testing.T) {
 			return managedrun.ItemRunResult{}, errors.New("forced execution failure")
 		},
 	)
+	sr.beforeItemExecLock = func() { close(reachedExecutionLock) }
 	const operationID = "waiting-operation"
 	sr.registerTrackedOperation(operationID, "Example", actionInstallItem)
 
@@ -146,6 +148,13 @@ func TestTargetedOperationRemainsQueuedWhileExecutionLockIsHeld(t *testing.T) {
 		CommandResponse{OperationID: operationID},
 		"Example",
 	)
+	select {
+	case <-reachedExecutionLock:
+	case <-time.After(time.Second):
+		sr.execMutex.Unlock()
+		sr.wg.Wait()
+		t.Fatal("targeted operation did not reach the execution lock")
+	}
 	events, done, ok := sr.snapshotTrackedOperation(operationID)
 	sr.execMutex.Unlock()
 

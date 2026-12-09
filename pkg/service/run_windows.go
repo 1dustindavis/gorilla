@@ -41,6 +41,7 @@ type serviceRunner struct {
 	cfg                config.Configuration
 	managedRun         managed.RunFunc
 	managedItemRun     managed.ItemRunFunc
+	beforeItemExecLock func() // Test synchronization seam.
 	queue              chan queuedCommand
 	handlerSem         chan struct{}
 	rejectionSem       chan struct{}

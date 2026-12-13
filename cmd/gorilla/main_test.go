@@ -23,8 +23,8 @@ func resetMainHooks() {
 	adminCheckFunc = adminCheck
 	mkdirAllFunc = os.MkdirAll
 	managedRunFunc = managedRun
-	serviceManagedRunFunc = managedRunForService
-	serviceManagedItemRunFunc = managedItemRunForService
+	serviceManagedRunFunc = managedRunUnlocked
+	serviceManagedItemRunFunc = managedItemRunUnlocked
 	acquireManagedExecutionLockFunc = executionlock.Acquire
 	runServiceFunc = func(cfg config.Configuration) error {
 		return service.Run(cfg, serviceManagedRunFunc, serviceManagedItemRunFunc)
@@ -95,6 +95,32 @@ func TestRunCheckOnlySkipsAdminCheck(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "unable to create cache directory: mkdir failed") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestRunCreatesLockParentBeforeAcquire(t *testing.T) {
+	resetMainHooks()
+	defer resetMainHooks()
+
+	appDataPath := filepath.Join(t.TempDir(), "app-data")
+	cfg := config.Configuration{
+		AppDataPath: appDataPath,
+		CachePath:   filepath.Join(appDataPath, "cache"),
+		CheckOnly:   true,
+	}
+	wantErr := errors.New("stop after lock ordering check")
+	acquireManagedExecutionLockFunc = func(path string) (func(), error) {
+		if path != appDataPath {
+			t.Fatalf("lock path = %q, want %q", path, appDataPath)
+		}
+		if _, err := os.Stat(cfg.CachePath); err != nil {
+			t.Fatalf("cache path did not exist before lock acquisition: %v", err)
+		}
+		return nil, wantErr
+	}
+
+	if _, err := managedRun(cfg); !errors.Is(err, wantErr) {
+		t.Fatalf("managed run error = %v, want ordering sentinel", err)
 	}
 }
 

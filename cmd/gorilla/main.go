@@ -13,8 +13,8 @@ import (
 var (
 	configGetFunc                                    = config.Get
 	managedRunFunc            managedrun.RunFunc     = managedRun
-	serviceManagedRunFunc     managedrun.RunFunc     = managedRunForService
-	serviceManagedItemRunFunc managedrun.ItemRunFunc = managedItemRunForService
+	serviceManagedRunFunc     managedrun.RunFunc     = managedRunUnlocked
+	serviceManagedItemRunFunc managedrun.ItemRunFunc = managedItemRunUnlocked
 	runServiceFunc                                   = func(cfg config.Configuration) error {
 		return service.Run(cfg, serviceManagedRunFunc, serviceManagedItemRunFunc)
 	}

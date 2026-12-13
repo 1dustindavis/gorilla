@@ -222,27 +222,21 @@ func (sr *serviceRunner) submitScheduledRun(ctx context.Context, trigger string)
 }
 
 func (sr *serviceRunner) executeQueuedCommand(queued queuedCommand) queuedResult {
-	if resp, handled, err := sr.preflightMutationAdmission(queued.cmd); handled {
-		return queuedResult{resp: resp, err: err}
-	}
-
 	sr.execMutex.Lock()
-	unlockHere := true
-	defer func() {
-		if unlockHere {
-			sr.execMutex.Unlock()
-		}
-	}()
-
 	releaseExecution, err := sr.acquireExecutionLock(sr.cfg.AppDataPath)
 	if err != nil {
+		sr.execMutex.Unlock()
 		logScheduledRunFailure(queued, err)
 		return queuedResult{err: err}
 	}
-	releaseHere := true
+	releaseOwnership := func() {
+		releaseExecution()
+		sr.execMutex.Unlock()
+	}
+	ownershipTransferred := false
 	defer func() {
-		if releaseHere {
-			releaseExecution()
+		if !ownershipTransferred {
+			releaseOwnership()
 		}
 	}()
 
@@ -253,9 +247,8 @@ func (sr *serviceRunner) executeQueuedCommand(queued queuedCommand) queuedResult
 			itemName = queued.cmd.Items[0]
 		}
 		if queued.cmd.Action == actionInstallItem || queued.cmd.Action == actionRemoveItem {
-			releaseHere = false
-			unlockHere = false
-			sr.scheduleRunAfterMutationOwned(queued.ctx, queued.cmd.Action, resp, itemName, releaseExecution)
+			ownershipTransferred = true
+			sr.scheduleRunAfterMutationOwned(queued.ctx, queued.cmd.Action, resp, itemName, releaseOwnership)
 		} else {
 			sr.scheduleRunAfterMutation(queued.ctx, queued.cmd.Action, resp, itemName)
 		}
@@ -332,6 +325,12 @@ func (sr *serviceRunner) stop(ctx context.Context) {
 }
 
 func (sr *serviceRunner) submit(ctx context.Context, cmd Command) (CommandResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return CommandResponse{}, err
+	}
+	if resp, handled, err := sr.preflightMutationAdmission(cmd); handled {
+		return resp, err
+	}
 	return sr.submitQueued(ctx, queuedCommand{cmd: cmd})
 }
 
@@ -711,7 +710,7 @@ func (sr *serviceRunner) scheduleRunAfterMutation(ctx context.Context, action st
 	sr.scheduleRunAfterMutationOwned(ctx, action, resp, itemName, nil)
 }
 
-func (sr *serviceRunner) scheduleRunAfterMutationOwned(ctx context.Context, action string, resp CommandResponse, itemName string, releaseExecution func()) {
+func (sr *serviceRunner) scheduleRunAfterMutationOwned(ctx context.Context, action string, resp CommandResponse, itemName string, releaseOwnership func()) {
 	if action != actionInstallItem && action != actionRemoveItem {
 		return
 	}
@@ -724,13 +723,12 @@ func (sr *serviceRunner) scheduleRunAfterMutationOwned(ctx context.Context, acti
 			if resp.CleanupPath != "" {
 				_ = os.Remove(resp.CleanupPath)
 			}
-			if releaseExecution != nil {
-				releaseExecution()
-				sr.execMutex.Unlock()
+			if releaseOwnership != nil {
+				releaseOwnership()
 			}
 		}()
 
-		verified, err := sr.executeManagedItemOperationWithOwnership(ctx, action, itemName, resp, releaseExecution != nil)
+		verified, err := sr.executeManagedItemOperationWithOwnership(ctx, action, itemName, resp, releaseOwnership != nil)
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				sr.appendOperationEvent(operationID, operationTerminalEvent(itemName, action, interruptedOperationResult()))

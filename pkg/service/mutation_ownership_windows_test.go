@@ -82,12 +82,19 @@ func TestExecuteQueuedCommandOwnsAcceptedRemoveBeforeResponseDelivery(t *testing
 	case <-time.After(time.Second):
 		t.Fatal("targeted worker did not receive execution ownership")
 	}
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := sr.submit(canceledCtx, Command{
+		Action: actionRemoveItem, Items: []string{"Example"}, MutationID: "remove-1",
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled retry error = %v, want context canceled", err)
+	}
 	retryResult := make(chan queuedResult, 1)
 	go func() {
-		retryResult <- sr.executeQueuedCommand(queuedCommand{
-			ctx: context.Background(),
-			cmd: Command{Action: actionRemoveItem, Items: []string{"Example"}, MutationID: "remove-1"},
+		resp, err := sr.submit(context.Background(), Command{
+			Action: actionRemoveItem, Items: []string{"Example"}, MutationID: "remove-1",
 		})
+		retryResult <- queuedResult{resp: resp, err: err}
 	}()
 	select {
 	case retry := <-retryResult:
@@ -99,10 +106,10 @@ func TestExecuteQueuedCommandOwnsAcceptedRemoveBeforeResponseDelivery(t *testing
 	}
 	conflictResult := make(chan queuedResult, 1)
 	go func() {
-		conflictResult <- sr.executeQueuedCommand(queuedCommand{
-			ctx: context.Background(),
-			cmd: Command{Action: actionInstallItem, Items: []string{"Example"}, MutationID: "remove-1"},
+		resp, err := sr.submit(context.Background(), Command{
+			Action: actionInstallItem, Items: []string{"Example"}, MutationID: "remove-1",
 		})
+		conflictResult <- queuedResult{resp: resp, err: err}
 	}()
 	select {
 	case conflict := <-conflictResult:
@@ -133,53 +140,6 @@ func TestExecuteQueuedCommandOwnsAcceptedRemoveBeforeResponseDelivery(t *testing
 		t.Fatalf("execution lock remained held after cleanup: %v", err)
 	}
 	release()
-}
-
-func TestMutationRetryPreflightDoesNotAcquireExecutionLock(t *testing.T) {
-	var acquisitions atomic.Int32
-	var executions atomic.Int32
-	sr := newServiceRunner(
-		config.Configuration{AppDataPath: t.TempDir()},
-		func(config.Configuration) (managedrun.RunResult, error) { return managedrun.RunResult{}, nil },
-		func(config.Configuration, string, string) (managedrun.ItemRunResult, error) {
-			executions.Add(1)
-			return managedrun.ItemRunResult{}, nil
-		},
-	)
-	sr.acquireExecutionLock = func(string) (func(), error) {
-		acquisitions.Add(1)
-		return nil, executionlock.ErrActive
-	}
-	const operationID = "accepted-operation"
-	const mutationID = "accepted-mutation"
-	sr.registerTrackedOperation(operationID, "Example", actionInstallItem)
-	sr.operationsMu.Lock()
-	sr.mutationOperations[mutationID] = operationID
-	sr.operationsMu.Unlock()
-
-	retry := sr.executeQueuedCommand(queuedCommand{ctx: context.Background(), cmd: Command{
-		Action: actionInstallItem, Items: []string{"Example"}, MutationID: mutationID,
-	}})
-	if retry.err != nil || !retry.resp.ReusedOperation || retry.resp.OperationID != operationID {
-		t.Fatalf("exact retry = resp %+v, err %v", retry.resp, retry.err)
-	}
-
-	conflict := sr.executeQueuedCommand(queuedCommand{ctx: context.Background(), cmd: Command{
-		Action: actionRemoveItem, Items: []string{"Example"}, MutationID: mutationID,
-	}})
-	var denied actionDeniedError
-	if !errors.As(conflict.err, &denied) || denied.reason != "mutation_id_conflict" {
-		t.Fatalf("conflicting retry error = %v, want mutation_id_conflict", conflict.err)
-	}
-
-	sr.wg.Wait()
-	if acquisitions.Load() != 0 || executions.Load() != 0 {
-		t.Fatalf("retry acquired=%d executed=%d, want neither", acquisitions.Load(), executions.Load())
-	}
-	events, done, ok := sr.snapshotTrackedOperation(operationID)
-	if !ok || done || len(events) != 1 || events[0].State != "Queued" {
-		t.Fatalf("retry changed operation lifecycle: ok=%v done=%v events=%+v", ok, done, events)
-	}
 }
 
 func TestExecuteQueuedCommandSchedulesMutationOnlyOnce(t *testing.T) {

@@ -222,15 +222,29 @@ func (sr *serviceRunner) submitScheduledRun(ctx context.Context, trigger string)
 }
 
 func (sr *serviceRunner) executeQueuedCommand(queued queuedCommand) queuedResult {
+	if resp, handled, err := sr.preflightMutationAdmission(queued.cmd); handled {
+		return queuedResult{resp: resp, err: err}
+	}
+
 	sr.execMutex.Lock()
-	defer sr.execMutex.Unlock()
+	unlockHere := true
+	defer func() {
+		if unlockHere {
+			sr.execMutex.Unlock()
+		}
+	}()
 
 	releaseExecution, err := sr.acquireExecutionLock(sr.cfg.AppDataPath)
 	if err != nil {
 		logScheduledRunFailure(queued, err)
 		return queuedResult{err: err}
 	}
-	defer releaseExecution()
+	releaseHere := true
+	defer func() {
+		if releaseHere {
+			releaseExecution()
+		}
+	}()
 
 	resp, err := sr.executeCommandSafe(queued.cmd)
 	if err == nil && !resp.ReusedOperation {
@@ -238,7 +252,13 @@ func (sr *serviceRunner) executeQueuedCommand(queued queuedCommand) queuedResult
 		if len(queued.cmd.Items) > 0 {
 			itemName = queued.cmd.Items[0]
 		}
-		sr.scheduleRunAfterMutation(queued.ctx, queued.cmd.Action, resp, itemName)
+		if queued.cmd.Action == actionInstallItem || queued.cmd.Action == actionRemoveItem {
+			releaseHere = false
+			unlockHere = false
+			sr.scheduleRunAfterMutationOwned(queued.ctx, queued.cmd.Action, resp, itemName, releaseExecution)
+		} else {
+			sr.scheduleRunAfterMutation(queued.ctx, queued.cmd.Action, resp, itemName)
+		}
 	}
 	logScheduledRunFailure(queued, err)
 	return queuedResult{resp: resp, err: err}
@@ -684,23 +704,33 @@ func (sr *serviceRunner) handlePipeCommandWithReader(
 }
 
 func (sr *serviceRunner) scheduleRunAfterMutation(ctx context.Context, action string, resp CommandResponse, itemNames ...string) {
-	if action != actionInstallItem && action != actionRemoveItem {
-		return
-	}
-	operationID := resp.OperationID
 	itemName := ""
 	if len(itemNames) > 0 {
 		itemName = itemNames[0]
 	}
+	sr.scheduleRunAfterMutationOwned(ctx, action, resp, itemName, nil)
+}
+
+func (sr *serviceRunner) scheduleRunAfterMutationOwned(ctx context.Context, action string, resp CommandResponse, itemName string, releaseExecution func()) {
+	if action != actionInstallItem && action != actionRemoveItem {
+		return
+	}
+	operationID := resp.OperationID
 
 	sr.wg.Add(1)
 	go func() {
 		defer sr.wg.Done()
-		if resp.CleanupPath != "" {
-			defer os.Remove(resp.CleanupPath)
-		}
+		defer func() {
+			if resp.CleanupPath != "" {
+				_ = os.Remove(resp.CleanupPath)
+			}
+			if releaseExecution != nil {
+				releaseExecution()
+				sr.execMutex.Unlock()
+			}
+		}()
 
-		verified, err := sr.executeManagedItemOperation(ctx, action, itemName, resp)
+		verified, err := sr.executeManagedItemOperationWithOwnership(ctx, action, itemName, resp, releaseExecution != nil)
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				sr.appendOperationEvent(operationID, operationTerminalEvent(itemName, action, interruptedOperationResult()))

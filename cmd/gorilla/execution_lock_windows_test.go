@@ -114,6 +114,8 @@ func TestFullAndTargetedRunsRejectCrossProcessContention(t *testing.T) {
 func TestManagedExecutionLockReleasedAfterRunFailureAndPanic(t *testing.T) {
 	resetMainHooks()
 	defer resetMainHooks()
+	originalManifestGet := manifestGetFunc
+	t.Cleanup(func() { manifestGetFunc = originalManifestGet })
 
 	appDataPath := t.TempDir()
 	cfg := config.Configuration{

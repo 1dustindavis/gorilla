@@ -10,6 +10,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
+	"github.com/1dustindavis/gorilla/pkg/executionlock"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	"github.com/1dustindavis/gorilla/pkg/installer"
 	"github.com/1dustindavis/gorilla/pkg/managedrun"
@@ -20,38 +21,49 @@ import (
 )
 
 var (
-	adminCheckFunc               = adminCheck
-	mkdirAllFunc                 = os.MkdirAll
-	managedResultWarnFunc        = gorillalog.Warn
-	manifestGetFunc              = manifest.Get
-	catalogGetFunc               = catalog.Get
-	processManifestsFunc         = process.Manifests
-	processInstallResultsFunc    = process.InstallResults
-	processUninstallResultsFunc  = process.UninstallResults
-	processUpdateResultsFunc     = process.UpdateResults
-	processCleanUpFunc           = process.CleanUp
-	statusResetRegistryCacheFunc = status.ResetRegistryCache
+	adminCheckFunc                  = adminCheck
+	mkdirAllFunc                    = os.MkdirAll
+	managedResultWarnFunc           = gorillalog.Warn
+	manifestGetFunc                 = manifest.Get
+	catalogGetFunc                  = catalog.Get
+	processManifestsFunc            = process.Manifests
+	processInstallResultsFunc       = process.InstallResults
+	processUninstallResultsFunc     = process.UninstallResults
+	processUpdateResultsFunc        = process.UpdateResults
+	processCleanUpFunc              = process.CleanUp
+	statusResetRegistryCacheFunc    = status.ResetRegistryCache
+	acquireManagedExecutionLockFunc = executionlock.Acquire
 )
 
-func prepareManagedEnvironment(cfg config.Configuration, requireAdmin bool) error {
+func prepareManagedEnvironment(cfg config.Configuration, requireAdmin, ownExecution bool) (func(), error) {
 	if requireAdmin && !cfg.CheckOnly {
 		isAdmin, err := adminCheckFunc()
 		if err != nil {
-			return fmt.Errorf("unable to check if running as admin: %w", err)
+			return nil, fmt.Errorf("unable to check if running as admin: %w", err)
 		}
 		if !isAdmin {
-			return errors.New("gorilla requires admnisistrative access. Please run as an administrator")
+			return nil, errors.New("gorilla requires admnisistrative access. Please run as an administrator")
 		}
 	}
 
 	if err := mkdirAllFunc(filepath.Clean(cfg.CachePath), 0755); err != nil {
-		return fmt.Errorf("unable to create cache directory: %w", err)
+		return nil, fmt.Errorf("unable to create cache directory: %w", err)
+	}
+
+	release := func() {}
+	if ownExecution {
+		var err error
+		release, err = acquireManagedExecutionLockFunc(cfg.AppDataPath)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if err := gorillalog.NewLog(cfg); err != nil {
-		return fmt.Errorf("unable to initialize logger: %w", err)
+		release()
+		return nil, fmt.Errorf("unable to initialize logger: %w", err)
 	}
-	return nil
+	return release, nil
 }
 
 func prepareManagedExecution(cfg config.Configuration) (managedrun.PreparedContext, error) {
@@ -85,9 +97,19 @@ func prepareManagedExecution(cfg config.Configuration) (managedrun.PreparedConte
 }
 
 func managedRun(cfg config.Configuration) (managedrun.RunResult, error) {
-	if err := prepareManagedEnvironment(cfg, true); err != nil {
+	return managedRunWithOwnership(cfg, true)
+}
+
+func managedRunForService(cfg config.Configuration) (managedrun.RunResult, error) {
+	return managedRunWithOwnership(cfg, false)
+}
+
+func managedRunWithOwnership(cfg config.Configuration, ownExecution bool) (managedrun.RunResult, error) {
+	release, err := prepareManagedEnvironment(cfg, true, ownExecution)
+	if err != nil {
 		return managedrun.RunResult{}, err
 	}
+	defer release()
 	runReport := report.Start(cfg.Manifest, cfg.Catalogs, cfg.CheckOnly)
 	if !cfg.CheckOnly {
 		defer saveManagedReport(runReport, cfg.AppDataPath)
@@ -134,12 +156,22 @@ func managedRun(cfg config.Configuration) (managedrun.RunResult, error) {
 // limited to the requested item and work causally required by that item, such as
 // install dependencies. It must never perform unrelated managed convergence.
 func managedItemRun(cfg config.Configuration, requestedItem, requestedAction string) (managedrun.ItemRunResult, error) {
+	return managedItemRunWithOwnership(cfg, requestedItem, requestedAction, true)
+}
+
+func managedItemRunForService(cfg config.Configuration, requestedItem, requestedAction string) (managedrun.ItemRunResult, error) {
+	return managedItemRunWithOwnership(cfg, requestedItem, requestedAction, false)
+}
+
+func managedItemRunWithOwnership(cfg config.Configuration, requestedItem, requestedAction string, ownExecution bool) (managedrun.ItemRunResult, error) {
 	if requestedAction != "InstallItem" && requestedAction != "RemoveItem" {
 		return managedrun.ItemRunResult{}, fmt.Errorf("unsupported targeted managed item action %q", requestedAction)
 	}
-	if err := prepareManagedEnvironment(cfg, true); err != nil {
+	release, err := prepareManagedEnvironment(cfg, true, ownExecution)
+	if err != nil {
 		return managedrun.ItemRunResult{}, err
 	}
+	defer release()
 	runReport := report.Start(cfg.Manifest, cfg.Catalogs, cfg.CheckOnly)
 	if !cfg.CheckOnly {
 		defer saveManagedReport(runReport, cfg.AppDataPath)

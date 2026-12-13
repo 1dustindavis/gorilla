@@ -72,7 +72,11 @@ func (sr *serviceRunner) refreshCatalog(ctx context.Context) {
 	sr.catalogRefresh.Status = catalogRefreshRunning
 	sr.catalogRefreshMu.Unlock()
 
-	err := sr.regenerateCatalogSnapshot(requestedAt)
+	releaseExecution, err := sr.acquireExecutionLock(sr.cfg.AppDataPath)
+	if err == nil {
+		defer releaseExecution()
+		err = sr.regenerateCatalogSnapshot(requestedAt)
+	}
 	if err != nil {
 		gorillalog.Warn("catalog projection failed:", "trigger=", catalogSnapshotBackgroundRefresh, "error=", err)
 	}

@@ -11,13 +11,16 @@ import (
 )
 
 var (
-	configGetFunc                                 = config.Get
-	managedRunFunc         managedrun.RunFunc     = managedRun
-	managedItemRunFunc     managedrun.ItemRunFunc = managedItemRun
-	runServiceFunc                                = func(cfg config.Configuration) error { return service.Run(cfg, managedRunFunc, managedItemRunFunc) }
-	sendServiceCommandFunc                        = service.SendCommand
-	runServiceActionFunc                          = service.RunAction
-	serviceStatusFunc                             = service.ServiceStatus
+	configGetFunc                                    = config.Get
+	managedRunFunc            managedrun.RunFunc     = managedRun
+	serviceManagedRunFunc     managedrun.RunFunc     = managedRunForService
+	serviceManagedItemRunFunc managedrun.ItemRunFunc = managedItemRunForService
+	runServiceFunc                                   = func(cfg config.Configuration) error {
+		return service.Run(cfg, serviceManagedRunFunc, serviceManagedItemRunFunc)
+	}
+	sendServiceCommandFunc = service.SendCommand
+	runServiceActionFunc   = service.RunAction
+	serviceStatusFunc      = service.ServiceStatus
 )
 
 func main() {

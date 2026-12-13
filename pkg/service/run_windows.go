@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"sort"
 	"strings"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
+	"github.com/1dustindavis/gorilla/pkg/executionlock"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	managed "github.com/1dustindavis/gorilla/pkg/managedrun"
 	"golang.org/x/sys/windows"
@@ -38,29 +40,30 @@ type queuedResult struct {
 }
 
 type serviceRunner struct {
-	cfg                config.Configuration
-	managedRun         managed.RunFunc
-	managedItemRun     managed.ItemRunFunc
-	beforeItemExecLock func() // Test synchronization seam.
-	queue              chan queuedCommand
-	handlerSem         chan struct{}
-	rejectionSem       chan struct{}
-	wg                 sync.WaitGroup
-	execMutex          sync.Mutex
-	admissionMu        sync.Mutex
-	catalogMu          sync.RWMutex
-	catalogSnapshot    *optionalCatalogSnapshot
-	catalogRefreshMu   sync.Mutex
-	catalogRefresh     catalogRefreshState
-	catalogSignal      chan struct{}
-	pipeListenerMu     sync.Mutex
-	pipeListenerHandle windows.Handle
-	pipeFailure        chan error
-	activeConnMu       sync.Mutex
-	activeConns        map[windows.Handle]struct{}
-	operationsMu       sync.Mutex
-	operations         map[string]*trackedOperation
-	mutationOperations map[string]string
+	cfg                  config.Configuration
+	managedRun           managed.RunFunc
+	managedItemRun       managed.ItemRunFunc
+	acquireExecutionLock func(string) (func(), error)
+	beforeItemExecLock   func() // Test synchronization seam.
+	queue                chan queuedCommand
+	handlerSem           chan struct{}
+	rejectionSem         chan struct{}
+	wg                   sync.WaitGroup
+	execMutex            sync.Mutex
+	admissionMu          sync.Mutex
+	catalogMu            sync.RWMutex
+	catalogSnapshot      *optionalCatalogSnapshot
+	catalogRefreshMu     sync.Mutex
+	catalogRefresh       catalogRefreshState
+	catalogSignal        chan struct{}
+	pipeListenerMu       sync.Mutex
+	pipeListenerHandle   windows.Handle
+	pipeFailure          chan error
+	activeConnMu         sync.Mutex
+	activeConns          map[windows.Handle]struct{}
+	operationsMu         sync.Mutex
+	operations           map[string]*trackedOperation
+	mutationOperations   map[string]string
 }
 
 var (
@@ -93,17 +96,18 @@ type trackedOperation struct {
 
 func newServiceRunner(cfg config.Configuration, managedRun managed.RunFunc, managedItemRuns ...managed.ItemRunFunc) *serviceRunner {
 	runner := &serviceRunner{
-		cfg:                cfg,
-		managedRun:         managedRun,
-		queue:              make(chan queuedCommand),
-		handlerSem:         make(chan struct{}, maxConcurrentPipeHandlers),
-		rejectionSem:       make(chan struct{}, maxConcurrentPipeRejections),
-		catalogSignal:      make(chan struct{}, 1),
-		pipeFailure:        make(chan error, 1),
-		catalogRefresh:     catalogRefreshState{Status: catalogRefreshIdle},
-		activeConns:        make(map[windows.Handle]struct{}),
-		operations:         make(map[string]*trackedOperation),
-		mutationOperations: make(map[string]string),
+		cfg:                  cfg,
+		managedRun:           managedRun,
+		acquireExecutionLock: executionlock.Acquire,
+		queue:                make(chan queuedCommand),
+		handlerSem:           make(chan struct{}, maxConcurrentPipeHandlers),
+		rejectionSem:         make(chan struct{}, maxConcurrentPipeRejections),
+		catalogSignal:        make(chan struct{}, 1),
+		pipeFailure:          make(chan error, 1),
+		catalogRefresh:       catalogRefreshState{Status: catalogRefreshIdle},
+		activeConns:          make(map[windows.Handle]struct{}),
+		operations:           make(map[string]*trackedOperation),
+		mutationOperations:   make(map[string]string),
 	}
 	if len(managedItemRuns) > 0 {
 		runner.managedItemRun = managedItemRuns[0]
@@ -112,6 +116,20 @@ func newServiceRunner(cfg config.Configuration, managedRun managed.RunFunc, mana
 }
 
 func (sr *serviceRunner) start(ctx context.Context) (startErr error) {
+	if err := os.MkdirAll(filepath.Clean(sr.cfg.AppDataPath), 0755); err != nil {
+		return fmt.Errorf("create service application data directory: %w", err)
+	}
+	releaseExecution, err := sr.acquireExecutionLock(sr.cfg.AppDataPath)
+	if err != nil {
+		return fmt.Errorf("acquire service startup execution ownership: %w", err)
+	}
+	startupOwned := true
+	defer func() {
+		if startupOwned {
+			releaseExecution()
+		}
+	}()
+
 	if err := gorillalog.NewLog(sr.cfg); err != nil {
 		startErr = fmt.Errorf("initialize logger: %w", err)
 		gorillalog.Warn("failed to start service runner:", startErr)
@@ -124,13 +142,16 @@ func (sr *serviceRunner) start(ctx context.Context) (startErr error) {
 		}
 	}()
 
-	if err := clearLegacyServiceUninstalls(sr.cfg); err != nil {
+	migrationErr := clearLegacyServiceUninstalls(sr.cfg)
+	if migrationErr != nil {
 		return fmt.Errorf(
 			"could not remove persistent uninstall requests created by an older App Catalog version from %q; the service will not start because retaining them could repeatedly uninstall software: %w",
 			serviceLocalManifestPath(sr.cfg),
-			err,
+			migrationErr,
 		)
 	}
+	releaseExecution()
+	startupOwned = false
 	sr.loadPersistedCatalogSnapshot()
 
 	interval, err := time.ParseDuration(sr.cfg.ServiceInterval)
@@ -204,6 +225,13 @@ func (sr *serviceRunner) executeQueuedCommand(queued queuedCommand) queuedResult
 	sr.execMutex.Lock()
 	defer sr.execMutex.Unlock()
 
+	releaseExecution, err := sr.acquireExecutionLock(sr.cfg.AppDataPath)
+	if err != nil {
+		logScheduledRunFailure(queued, err)
+		return queuedResult{err: err}
+	}
+	defer releaseExecution()
+
 	resp, err := sr.executeCommandSafe(queued.cmd)
 	if err == nil && !resp.ReusedOperation {
 		itemName := ""
@@ -212,15 +240,20 @@ func (sr *serviceRunner) executeQueuedCommand(queued queuedCommand) queuedResult
 		}
 		sr.scheduleRunAfterMutation(queued.ctx, queued.cmd.Action, resp, itemName)
 	}
-	if err != nil && queued.scheduleTrigger != "" {
-		stage := "command"
-		var runErr *serviceManagedRunError
-		if errors.As(err, &runErr) {
-			stage = runErr.stage
-		}
-		gorillalog.Warn("service managed run failed:", "trigger=", queued.scheduleTrigger, "stage=", stage, scheduledRunFailureReason(err))
-	}
+	logScheduledRunFailure(queued, err)
 	return queuedResult{resp: resp, err: err}
+}
+
+func logScheduledRunFailure(queued queuedCommand, err error) {
+	if err == nil || queued.scheduleTrigger == "" {
+		return
+	}
+	stage := "command"
+	var runErr *serviceManagedRunError
+	if errors.As(err, &runErr) {
+		stage = runErr.stage
+	}
+	gorillalog.Warn("service managed run failed:", "trigger=", queued.scheduleTrigger, "stage=", stage, scheduledRunFailureReason(err))
 }
 
 // Underlying errors may include authenticated repository URLs. Select only
@@ -237,6 +270,8 @@ func scheduledRunFailureReason(err error) string {
 		return "permission denied"
 	case errors.Is(err, os.ErrNotExist):
 		return "required file not found"
+	case errors.Is(err, executionlock.ErrActive):
+		return executionlock.ErrActive.Error()
 	default:
 		return "managed convergence returned an error"
 	}

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
+	"github.com/1dustindavis/gorilla/pkg/executionlock"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	managed "github.com/1dustindavis/gorilla/pkg/managedrun"
 	"github.com/1dustindavis/gorilla/pkg/report"
@@ -22,8 +23,12 @@ func resetMainHooks() {
 	adminCheckFunc = adminCheck
 	mkdirAllFunc = os.MkdirAll
 	managedRunFunc = managedRun
-	managedItemRunFunc = managedItemRun
-	runServiceFunc = func(cfg config.Configuration) error { return service.Run(cfg, managedRunFunc, managedItemRunFunc) }
+	serviceManagedRunFunc = managedRunForService
+	serviceManagedItemRunFunc = managedItemRunForService
+	acquireManagedExecutionLockFunc = executionlock.Acquire
+	runServiceFunc = func(cfg config.Configuration) error {
+		return service.Run(cfg, serviceManagedRunFunc, serviceManagedItemRunFunc)
+	}
 	sendServiceCommandFunc = service.SendCommand
 	runServiceActionFunc = service.RunAction
 	serviceStatusFunc = service.ServiceStatus

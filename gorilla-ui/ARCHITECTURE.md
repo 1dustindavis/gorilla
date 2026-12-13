@@ -21,6 +21,8 @@ The service is authoritative for optional-software observation, policy/action ad
 
 Accepted App Catalog mutations use a targeted managed-execution path behind the existing service boundary. `InstallItem` executes the requested item plus its required install dependency closure; `RemoveItem` executes only the requested uninstall. These operations do not process unrelated managed installs, uninstalls, or updates. Normal CLI execution, service startup convergence, scheduled/periodic convergence, and explicit service Run operations continue to use the full managed convergence path. Both execution modes share Gorilla's manifest/catalog loading, installer/process primitives, status evidence, logging/reporting, cache handling, and service serialization.
 
+Full and targeted runs also take a fail-fast Windows file lock scoped to `app_data_path`. This prevents a standalone Gorilla process from overlapping service-owned execution against the same mutable state. The lock is released by Windows if the owner exits unexpectedly; Gorilla does not wait or retry behind another process.
+
 The produced-MSIX validation installs the package, verifies the service is registered/running as `LocalSystem`, exercises packaged UI/service communication, and validates relaunch recovery. GitHub-hosted Windows runners use an elevated interactive session, so an explicit medium-integrity/non-elevated UI-process assertion remains a manual validation in a normal desktop session rather than a hosted-CI claim.
 
 ## Named-pipe protocol

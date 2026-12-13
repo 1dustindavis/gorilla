@@ -47,6 +47,12 @@ func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action
 	if err := ctx.Err(); err != nil {
 		return operationResultPayload{}, err
 	}
+	releaseExecution, err := sr.acquireExecutionLock(sr.cfg.AppDataPath)
+	if err != nil {
+		return operationResultPayload{}, err
+	}
+	defer releaseExecution()
+
 	inProgressState := "Installing"
 	if action == actionRemoveItem {
 		inProgressState = "Removing"

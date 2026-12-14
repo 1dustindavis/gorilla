@@ -133,7 +133,7 @@ func getOptionalItemDetailsFromPrepared(input optionalCatalogProjectionInput) ([
 		}
 	}
 	requiredInstalls, requiredUninstalls := administratorRequirements(cfg, manifests, selection)
-	selection, err = reconcileServiceSelection(cfg, selection, requiredUninstalls)
+	selection, err = reconcileServiceSelection(cfg, selection, requiredUninstalls, manifests)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +264,12 @@ func resolveOptionalIcon(cfg config.Configuration, source string) (iconPath stri
 func administratorRequirements(cfg config.Configuration, manifests []manifest.Item, selection manifest.Item) (map[string]int, map[string]int) {
 	requiredInstalls := map[string]int{}
 	requiredUninstalls := map[string]int{}
+	identifiedSelection := false
 	for _, entry := range manifests {
+		if entry.IsServiceSelection() {
+			identifiedSelection = true
+			continue
+		}
 		for _, name := range entry.Installs {
 			requiredInstalls[name]++
 		}
@@ -282,7 +287,7 @@ func administratorRequirements(cfg config.Configuration, manifests []manifest.It
 			break
 		}
 	}
-	if serviceManifestIncluded {
+	if serviceManifestIncluded && !identifiedSelection {
 		for _, name := range selection.Installs {
 			requiredInstalls[name]--
 		}

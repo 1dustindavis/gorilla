@@ -203,6 +203,24 @@ func TestAdministratorPolicyStillWinsWhenServiceSelectionMatches(t *testing.T) {
 	}
 }
 
+func TestWithdrawnSelectionPreservesInstalledSoftware(t *testing.T) {
+	cfg := config.Configuration{AppDataPath: t.TempDir()}
+	if err := addServiceManagedInstalls(cfg, []string{"Gone", "Keep"}); err != nil {
+		t.Fatal(err)
+	}
+	stubOptionalCatalog(t, []manifest.Item{{OptionalInstalls: []string{"Keep"}}}, nil, nil)
+	for _, preview := range []bool{true, false} {
+		cfg.CheckOnly = preview
+		if err := reconcileServiceManagedInstalls(cfg); err != nil {
+			t.Fatal(err)
+		}
+		got, err := loadServiceLocalManifest(cfg)
+		if err != nil || len(got.Uninstalls) != 0 || slices.Contains(got.Installs, "Gone") != preview || !slices.Contains(got.Installs, "Keep") {
+			t.Fatalf("preview=%t: %+v %v", preview, got, err)
+		}
+	}
+}
+
 func TestScheduledRunRemovesSelectionOverriddenByAdministratorUninstall(t *testing.T) {
 	cfg := config.Configuration{AppDataPath: t.TempDir()}
 	cfg.LocalManifests = []string{serviceLocalManifestPath(cfg)}
@@ -215,7 +233,7 @@ func TestScheduledRunRemovesSelectionOverriddenByAdministratorUninstall(t *testi
 	t.Cleanup(func() { manifestGet = originalManifestGet })
 	manifestGet = func(config.Configuration) ([]manifest.Item, []string, error) {
 		return []manifest.Item{
-			{Name: "administrator", Uninstalls: []string{"Conflict"}},
+			{Name: "administrator", OptionalInstalls: []string{"Keep", "Conflict"}, Uninstalls: []string{"Conflict"}},
 			selection,
 		}, nil, nil
 	}

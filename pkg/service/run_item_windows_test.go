@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -25,6 +26,29 @@ func preparedInstallContext(cfg config.Configuration) managed.PreparedContext {
 			DisplayName: "Example",
 			Installer:   catalog.InstallerItem{Type: "msi", Location: "example.msi"},
 		}}},
+	}
+}
+
+func TestTargetedInstallWithdrawnAfterAdmission(t *testing.T) {
+	cfg := config.Configuration{AppDataPath: t.TempDir()}
+	stubOptionalCatalog(t, []manifest.Item{{OptionalInstalls: []string{"Example"}}}, nil, nil)
+	if err := addServiceManagedInstalls(cfg, []string{"Example"}); err != nil {
+		t.Fatal(err)
+	}
+	sr := newServiceRunner(cfg, func(config.Configuration) (managed.RunResult, error) {
+		t.Fatal("unexpected full run")
+		return managed.RunResult{}, nil
+	}, func(config.Configuration, string, string) (managed.ItemRunResult, error) {
+		return managed.ItemRunResult{}, managed.ErrIneligible
+	})
+	sr.registerTrackedOperation("withdrawn", "Example", actionInstallItem)
+	_, err := sr.executeManagedItemOperation(context.Background(), actionInstallItem, "Example", CommandResponse{OperationID: "withdrawn"})
+	if !errors.Is(err, managed.ErrIneligible) {
+		t.Fatal(err)
+	}
+	selection, err := loadServiceLocalManifest(cfg)
+	if err != nil || len(selection.Installs) != 0 || len(selection.Uninstalls) != 0 {
+		t.Fatalf("selection=%+v err=%v", selection, err)
 	}
 }
 

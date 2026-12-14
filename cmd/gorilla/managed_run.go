@@ -197,6 +197,10 @@ func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAct
 
 	switch requestedAction {
 	case "InstallItem":
+		if !manifest.Eligible(ctx.Manifests, requestedItem, false) {
+			runReport.RunErrorCode = "not_optional"
+			return managedrun.ItemRunResult{}, managedrun.ErrIneligible
+		}
 		gorillalog.Info("Processing targeted managed install:", requestedItem)
 		results := processInstallResultsFunc([]string{requestedItem}, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
 		runReport.Record(results)
@@ -207,6 +211,10 @@ func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAct
 		runReport.RunErrorCode = "targeted_result_missing"
 		return managedrun.ItemRunResult{}, fmt.Errorf("targeted InstallItem returned no result for %q", requestedItem)
 	case "RemoveItem":
+		if !manifest.Eligible(ctx.Manifests, requestedItem, true) {
+			runReport.RunErrorCode = "not_optional"
+			return managedrun.ItemRunResult{}, managedrun.ErrIneligible
+		}
 		gorillalog.Info("Processing targeted managed uninstall:", requestedItem)
 		results := processUninstallResultsFunc([]string{requestedItem}, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
 		runReport.Record(results)

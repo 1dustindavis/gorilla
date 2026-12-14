@@ -295,14 +295,14 @@ func reconcileServiceManagedInstalls(cfg config.Configuration) error {
 		return fmt.Errorf("retrieve manifests: %w", err)
 	}
 	_, requiredUninstalls := administratorRequirements(cfg, manifests, selection)
-	_, err = reconcileServiceSelection(cfg, selection, requiredUninstalls)
+	_, err = reconcileServiceSelection(cfg, selection, requiredUninstalls, manifests)
 	return err
 }
 
-func reconcileServiceSelection(cfg config.Configuration, selection manifest.Item, requiredUninstalls map[string]int) (manifest.Item, error) {
+func reconcileServiceSelection(cfg config.Configuration, selection manifest.Item, requiredUninstalls map[string]int, manifests []manifest.Item) (manifest.Item, error) {
 	conflicts := make([]string, 0)
 	for _, name := range selection.Installs {
-		if requiredUninstalls[name] > 0 {
+		if requiredUninstalls[name] > 0 || !manifest.Eligible(manifests, name, false) {
 			conflicts = append(conflicts, name)
 		}
 	}
@@ -310,8 +310,11 @@ func reconcileServiceSelection(cfg config.Configuration, selection manifest.Item
 		return selection, nil
 	}
 	selection.Installs = withoutItems(selection.Installs, conflicts)
+	if cfg.CheckOnly {
+		return selection, nil
+	}
 	if err := saveServiceLocalManifest(cfg, selection); err != nil {
-		return manifest.Item{}, fmt.Errorf("remove selections overridden by administrator uninstall policy: %w", err)
+		return manifest.Item{}, fmt.Errorf("remove ineligible App Catalog selections: %w", err)
 	}
 	return selection, nil
 }

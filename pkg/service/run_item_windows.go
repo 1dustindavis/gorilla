@@ -4,7 +4,10 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/1dustindavis/gorilla/pkg/managedrun"
 
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	"github.com/1dustindavis/gorilla/pkg/installer"
@@ -82,6 +85,9 @@ func (sr *serviceRunner) executeManagedItemOperationWithOwnership(ctx context.Co
 	if sr.managedItemRun != nil {
 		result, err := sr.managedItemRun(runCfg, itemName, action)
 		if err != nil {
+			if action == actionInstallItem && errors.Is(err, managedrun.ErrIneligible) {
+				return operationResultPayload{}, errors.Join(err, removeServiceManagedInstalls(sr.cfg, []string{itemName}))
+			}
 			return operationResultPayload{}, err
 		}
 		execution = result.Execution

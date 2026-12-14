@@ -41,7 +41,7 @@ func withManagedExecutionHooks(t *testing.T) {
 
 	adminCheckFunc = func() (bool, error) { return true, nil }
 	manifestGetFunc = func(config.Configuration) ([]manifest.Item, []string, error) {
-		return []manifest.Item{{}}, []string{"manifest-catalog"}, nil
+		return []manifest.Item{{OptionalInstalls: []string{"AppB"}}}, []string{"manifest-catalog"}, nil
 	}
 	catalogGetFunc = func(cfg config.Configuration) (map[int]map[string]catalog.Item, error) {
 		return map[int]map[string]catalog.Item{0: {}}, nil
@@ -309,6 +309,16 @@ func TestPrepareManagedExecutionIncludesManifestCatalogs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(result.ExecutionPrepared.Config.Catalogs, gotCatalogs) {
 		t.Fatalf("returned execution prepared config catalogs = %v, retrieval used %v", result.ExecutionPrepared.Config.Catalogs, gotCatalogs)
+	}
+}
+
+func TestTargetRejectsWithdrawnOptional(t *testing.T) {
+	withManagedExecutionHooks(t)
+	for _, action := range []string{"InstallItem", "RemoveItem"} {
+		_, err := managedItemRun(targetedTestConfig(t), "Gone", action)
+		if !errors.Is(err, managed.ErrIneligible) {
+			t.Fatalf("%s: %v", action, err)
+		}
 	}
 }
 

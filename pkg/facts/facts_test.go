@@ -23,7 +23,34 @@ func TestFirmware(t *testing.T) {
 	}
 	var h Hardware
 	firmware(b, &h)
-	if h.Manufacturer != "Dell" || h.Model != "Latitude" || h.Chassis != "laptop" {
+	if h.Manufacturer != "Dell" || h.Model != "Latitude" || h.Chassis != "laptop" || h.ChassisType != 9 || h.Family != "" || h.SKU != "" {
 		t.Fatalf("%+v", h)
+	}
+}
+
+func TestFirmwareModelFields(t *testing.T) {
+	bios := []byte("\x00\x06\x00\x00\x01\x02Contoso\x001.23.0\x00\x00")
+	system := make([]byte, 27)
+	system[0], system[1], system[4], system[5] = 1, 27, 1, 2
+	system[0x19], system[0x1a] = 3, 4
+	system = append(system, []byte("Microsoft Corporation\x00Virtual Machine\x00ABC\x00Example\x00\x00")...)
+	var h Hardware
+	firmware(append(bios, system...), &h)
+	if h.BIOSVendor != "Contoso" || h.BIOSVersion != "1.23.0" || h.Family != "Example" || h.SKU != "ABC" || h.Virtualization != "hyperv" {
+		t.Fatalf("%+v", h)
+	}
+}
+
+func TestVirtualization(t *testing.T) {
+	for _, tc := range []struct{ vendor, model, want string }{
+		{"VMware, Inc.", "VMware20,1", "vmware"},
+		{"innotek GmbH", "VirtualBox", "virtualbox"},
+		{"Microsoft Corporation", "Surface Laptop", "unknown"},
+		{"Other", "Virtual Machine", "unknown"},
+		{"", "", "unknown"},
+	} {
+		if got := virtualization(tc.vendor, tc.model); got != tc.want {
+			t.Errorf("%s %s: got %q, want %q", tc.vendor, tc.model, got, tc.want)
+		}
 	}
 }

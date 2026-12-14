@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/1dustindavis/gorilla/pkg/version"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -19,27 +20,51 @@ type Schema struct {
 }
 
 type OS struct {
-	Platform string `expr:"platform" json:"platform" yaml:"platform"`
-	Version  string `expr:"version" json:"version" yaml:"version"`
-	Build    int64  `expr:"build" json:"build" yaml:"build"`
-	Edition  string `expr:"edition" json:"edition" yaml:"edition"`
+	Major            int64  `expr:"major" json:"major" yaml:"major"`
+	Minor            int64  `expr:"minor" json:"minor" yaml:"minor"`
+	ProductType      string `expr:"product_type" json:"product_type" yaml:"product_type"`
+	EditionID        int64  `expr:"edition_id" json:"edition_id" yaml:"edition_id"`
+	DisplayVersion   string `expr:"display_version" json:"display_version" yaml:"display_version"`
+	Revision         int64  `expr:"revision" json:"revision" yaml:"revision"`
+	InstallationType string `expr:"installation_type" json:"installation_type" yaml:"installation_type"`
+	Platform         string `expr:"platform" json:"platform" yaml:"platform"`
+	Version          string `expr:"version" json:"version" yaml:"version"`
+	Build            int64  `expr:"build" json:"build" yaml:"build"`
+	Edition          string `expr:"edition" json:"edition" yaml:"edition"`
 }
 
 type Hardware struct {
-	Architecture string `expr:"architecture" json:"architecture" yaml:"architecture"`
-	Manufacturer string `expr:"manufacturer" json:"manufacturer" yaml:"manufacturer"`
-	Model        string `expr:"model" json:"model" yaml:"model"`
-	Chassis      string `expr:"chassis" json:"chassis" yaml:"chassis"`
-	MemoryBytes  int64  `expr:"memory_bytes" json:"memory_bytes" yaml:"memory_bytes"`
+	Family               string `expr:"family" json:"family" yaml:"family"`
+	SKU                  string `expr:"sku" json:"sku" yaml:"sku"`
+	BIOSVendor           string `expr:"bios_vendor" json:"bios_vendor" yaml:"bios_vendor"`
+	BIOSVersion          string `expr:"bios_version" json:"bios_version" yaml:"bios_version"`
+	ChassisType          int64  `expr:"chassis_type" json:"chassis_type" yaml:"chassis_type"`
+	LogicalProcessors    int64  `expr:"logical_processors" json:"logical_processors" yaml:"logical_processors"`
+	InstalledMemoryBytes int64  `expr:"installed_memory_bytes" json:"installed_memory_bytes" yaml:"installed_memory_bytes"`
+	FirmwareType         string `expr:"firmware_type" json:"firmware_type" yaml:"firmware_type"`
+	Virtualization       string `expr:"virtualization" json:"virtualization" yaml:"virtualization"`
+	Architecture         string `expr:"architecture" json:"architecture" yaml:"architecture"`
+	Manufacturer         string `expr:"manufacturer" json:"manufacturer" yaml:"manufacturer"`
+	Model                string `expr:"model" json:"model" yaml:"model"`
+	Chassis              string `expr:"chassis" json:"chassis" yaml:"chassis"`
+	MemoryBytes          int64  `expr:"memory_bytes" json:"memory_bytes" yaml:"memory_bytes"`
 }
 
 type System struct {
+	Workgroup    string `expr:"workgroup" json:"workgroup" yaml:"workgroup"`
+	JoinStatus   string `expr:"join_status" json:"join_status" yaml:"join_status"`
+	Locale       string `expr:"locale" json:"locale" yaml:"locale"`
 	Hostname     string `expr:"hostname" json:"hostname" yaml:"hostname"`
 	DomainJoined bool   `expr:"domain_joined" json:"domain_joined" yaml:"domain_joined"`
 	Domain       string `expr:"domain" json:"domain" yaml:"domain"`
 }
 
+type Gorilla struct {
+	Version string `expr:"version" json:"version" yaml:"version"`
+}
+
 type Snapshot struct {
+	Gorilla  Gorilla        `expr:"gorilla" json:"gorilla" yaml:"gorilla"`
 	Facts    Schema         `expr:"facts" json:"facts" yaml:"facts"`
 	OS       OS             `expr:"os" json:"os" yaml:"os"`
 	Hardware Hardware       `expr:"hardware" json:"hardware" yaml:"hardware"`
@@ -49,6 +74,7 @@ type Snapshot struct {
 
 func Collect(dir string) (Snapshot, error) {
 	s := Snapshot{Facts: Schema{1}, Custom: map[string]any{}}
+	s.Gorilla.Version = strings.TrimPrefix(version.Version().Version, "v")
 	if err := platform(&s); err != nil {
 		return Snapshot{}, fmt.Errorf("collect system facts: %w", err)
 	}

@@ -68,15 +68,55 @@ If Gorilla can't collect the required facts or evaluate a condition, it stops be
 
 ### Built-in facts
 
+Use `os.product_type` along with `os.build` when you only want to target workstations. Windows 11 and Windows Server can share a build number.
+
+For example, this makes two apps available on workstations running build 26100 or later with at least 32 GB of installed RAM.
+
+```yaml
+conditional_items:
+  - condition: 'os.product_type == "workstation" && os.build >= 26100 && hardware.installed_memory_bytes >= 32 * 1024 * 1024 * 1024'
+    optional_installs:
+      - DockerDesktop
+      - AndroidStudio
+```
+
+#### Windows and Gorilla
+
 | Field | Value |
 | --- | --- |
 | `facts.schema_version` | Integer 1 |
-| `os.platform`, `os.version`, `os.build`, `os.edition` | `windows`, version string, integer build, mapped SKU such as `Enterprise` or `unknown` |
+| `gorilla.version` | Version string without the leading `v`, or `unknown` for an unversioned build |
+| `os.platform`, `os.version` | `windows` and a version string such as `10.0.26100` |
+| `os.major`, `os.minor`, `os.build` | Numeric parts of the version, such as 10, 0 and 26100 |
+| `os.revision` | Update build revision (UBR), or -1 if unavailable |
+| `os.display_version` | Windows release such as `24H2`, or an empty string |
+| `os.product_type` | `workstation`, `server`, `domain_controller` or `unknown` |
+| `os.installation_type` | Windows installation type such as `Client` or `Server Core`, or an empty string |
+| `os.edition`, `os.edition_id` | Edition name such as `Enterprise` and the numeric Windows product code. Unrecognized codes keep their number and use the name `unknown`. |
+
+#### Hardware
+
+| Field | Value |
+| --- | --- |
 | `hardware.architecture` | Native `amd64`, `arm64`, `x86` or `unknown` |
-| `hardware.manufacturer`, `hardware.model` | Firmware strings, empty if unavailable |
+| `hardware.logical_processors` | Number of active logical processors across all processor groups, or 0 if unavailable |
+| `hardware.manufacturer`, `hardware.model`, `hardware.family`, `hardware.sku` | Manufacturer, model, product family and SKU from firmware. Missing values are empty strings. |
+| `hardware.bios_vendor`, `hardware.bios_version` | BIOS vendor and version strings, empty if unavailable |
+| `hardware.firmware_type` | `bios`, `uefi` or `unknown` |
 | `hardware.chassis` | Firmware classification of `laptop`, `desktop`, `tablet`, `server` or `unknown` |
-| `hardware.memory_bytes` | Integer physical memory available to Windows |
+| `hardware.chassis_type` | Numeric SMBIOS enclosure type, or 0 if unavailable |
+| `hardware.virtualization` | `hyperv`, `vmware`, `virtualbox` or `unknown`, based on manufacturer and model. An unrecognized VM also returns `unknown`. |
+| `hardware.installed_memory_bytes` | Installed RAM reported by firmware in bytes, or 0 if unavailable |
+| `hardware.memory_bytes` | Physical RAM Windows can use, in bytes. This can be less than the installed RAM. |
+
+#### Computer and domain
+
+| Field | Value |
+| --- | --- |
 | `system.hostname`, `system.domain_joined`, `system.domain` | Hostname, boolean AD join status, joined domain name or empty string |
+| `system.join_status` | `domain`, `workgroup` or `unjoined`. This checks traditional Active Directory membership only. |
+| `system.workgroup` | Workgroup name or an empty string |
+| `system.locale` | Windows system locale such as `en-US`, or an empty string. The signed-in user's language can differ. |
 
 ### Custom facts
 

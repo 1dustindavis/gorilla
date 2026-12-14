@@ -3,22 +3,30 @@ package facts
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 func platform(s *Snapshot) error {
 	v := windows.RtlGetVersion()
-	s.OS = OS{"windows", fmt.Sprintf("%d.%d.%d", v.MajorVersion, v.MinorVersion, v.BuildNumber), int64(v.BuildNumber), "unknown"}
+	s.OS = OS{
+		Platform: "windows", Version: fmt.Sprintf("%d.%d.%d", v.MajorVersion, v.MinorVersion, v.BuildNumber),
+		Major: int64(v.MajorVersion), Minor: int64(v.MinorVersion), Build: int64(v.BuildNumber),
+		Edition: "unknown", ProductType: productType(v.ProductType), Revision: -1,
+	}
+	releaseInfo(&s.OS)
 	kernel := windows.NewLazySystemDLL("kernel32.dll")
 	var sku uint32
 	ok, _, err := kernel.NewProc("GetProductInfo").Call(uintptr(v.MajorVersion), uintptr(v.MinorVersion), 0, 0, uintptr(unsafe.Pointer(&sku)))
 	if ok == 0 {
 		return fmt.Errorf("GetProductInfo: %w", err)
 	}
+	s.OS.EditionID = int64(sku)
 	if edition := map[uint32]string{4: "Enterprise", 27: "EnterpriseN", 48: "Professional", 49: "ProfessionalN", 101: "Home", 100: "HomeSingleLanguage", 121: "Education", 122: "EducationN", 125: "EnterpriseS", 7: "ServerStandard", 8: "ServerDatacenter", 161: "ProfessionalWorkstation"}[sku]; edition != "" {
 		s.OS.Edition = edition
 	}
@@ -41,6 +49,28 @@ func platform(s *Snapshot) error {
 		return err
 	}
 	h.MemoryBytes = int64(mem.Total)
+	// Total physical memory available to Windows can be smaller than
+	// the installed capacity reported by firmware.
+	var kb uint64
+	if ok, _, _ := kernel.NewProc("GetPhysicallyInstalledSystemMemory").Call(uintptr(unsafe.Pointer(&kb))); ok != 0 && kb <= math.MaxInt64/1024 {
+		h.InstalledMemoryBytes = int64(kb) * 1024
+	}
+	const allProcessorGroups = 0xffff
+	h.LogicalProcessors = int64(windows.GetActiveProcessorCount(allProcessorGroups))
+	h.FirmwareType = "unknown"
+	var kind uint32
+	if ok, _, _ := kernel.NewProc("GetFirmwareType").Call(uintptr(unsafe.Pointer(&kind))); ok != 0 {
+		switch kind {
+		case 1:
+			h.FirmwareType = "bios"
+		case 2:
+			h.FirmwareType = "uefi"
+		}
+	}
+	var locale [85]uint16 // LOCALE_NAME_MAX_LENGTH
+	if n, _, _ := kernel.NewProc("GetSystemDefaultLocaleName").Call(uintptr(unsafe.Pointer(&locale[0])), uintptr(len(locale))); n > 0 {
+		s.System.Locale = windows.UTF16ToString(locale[:])
+	}
 	s.System.Hostname, err = os.Hostname()
 	if err != nil {
 		return err
@@ -53,13 +83,20 @@ func platform(s *Snapshot) error {
 	if name != nil {
 		defer windows.NetApiBufferFree((*byte)(unsafe.Pointer(name)))
 	}
-	if status == 0 {
-		return errors.New("unknown domain join status")
-	}
-	if status == windows.NetSetupDomainName {
+	switch status {
+	case windows.NetSetupUnjoined:
+		s.System.JoinStatus = "unjoined"
+	case windows.NetSetupWorkgroupName:
+		s.System.JoinStatus = "workgroup"
+		s.System.Workgroup = windows.UTF16PtrToString(name)
+	case windows.NetSetupDomainName:
+		s.System.JoinStatus = "domain"
 		s.System.DomainJoined = true
 		s.System.Domain = windows.UTF16PtrToString(name)
+	default:
+		return errors.New("unknown domain join status")
 	}
+	h.Virtualization = "unknown"
 	h.Chassis = "unknown"
 	table := kernel.NewProc("GetSystemFirmwareTable")
 	const rsmb = 0x52534d42
@@ -71,6 +108,34 @@ func platform(s *Snapshot) error {
 		}
 	}
 	return nil
+}
+
+func productType(kind byte) string {
+	switch kind {
+	case 1:
+		return "workstation"
+	case 2:
+		return "domain_controller"
+	case 3:
+		return "server"
+	default:
+		return "unknown"
+	}
+}
+
+// Read machine-wide release metadata from the native registry view, even
+// when Gorilla runs under WOW64. Some Windows versions omit these values.
+func releaseInfo(osFacts *OS) {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return
+	}
+	defer key.Close()
+	osFacts.DisplayVersion, _, _ = key.GetStringValue("DisplayVersion")
+	osFacts.InstallationType, _, _ = key.GetStringValue("InstallationType")
+	if revision, kind, err := key.GetIntegerValue("UBR"); err == nil && kind == registry.DWORD {
+		osFacts.Revision = int64(revision)
+	}
 }
 
 func trusted(sid *windows.SID) bool {

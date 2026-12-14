@@ -104,9 +104,6 @@ func (sr *serviceRunner) executeManagedItemOperationWithOwnership(ctx context.Co
 			details, detailsErr = getOptionalItemDetails(sr.cfg)
 		}
 	} else {
-		if err := reconcileServiceManagedInstalls(runCfg); err != nil {
-			return operationResultPayload{}, fmt.Errorf("reconcile service-managed installs before requested run: %w", err)
-		}
 		if _, err := sr.managedRun(runCfg); err != nil {
 			return operationResultPayload{}, err
 		}

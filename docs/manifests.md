@@ -61,6 +61,7 @@ If an app drops off the optional list, Gorilla clears the user's saved selection
 ### Check your manifest
 
 - Run `gorilla facts` on the computer to see which facts you can use. Add `--json` for JSON output.
+- To use another configuration file, run `gorilla facts -c custom.yaml` or `gorilla -c custom.yaml facts`.
 - Run `gorilla admin validate` from the repository root to check your manifests. Use `--repo PATH` to check another repository.
 - Run `gorilla -C -debug` on the computer to see which conditions matched and preview what Gorilla would do.
 

@@ -298,6 +298,18 @@ func administratorRequirements(cfg config.Configuration, manifests []manifest.It
 	return requiredInstalls, requiredUninstalls
 }
 
+// RequiredDependency uses the same graph as App Catalog admission. Prepared
+// manifests already include eligible service selections as install roots.
+func RequiredDependency(ctx managedrun.PreparedContext, name string) bool {
+	roots := map[string]int{}
+	for _, m := range ctx.Manifests {
+		for _, root := range m.Installs {
+			roots[root]++
+		}
+	}
+	return requiredDependencies(roots, manifest.Item{}, ctx.Catalogs, ctx.Config.Catalogs)[name]
+}
+
 func requiredDependencies(requiredInstalls map[string]int, selection manifest.Item, catalogs map[int]map[string]catalog.Item, catalogNames []string) map[string]bool {
 	dependencyRoots := map[string]bool{}
 	for name, count := range requiredInstalls {

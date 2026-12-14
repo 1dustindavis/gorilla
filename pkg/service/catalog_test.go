@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -208,10 +207,10 @@ func TestWithdrawnSelectionPreservesInstalledSoftware(t *testing.T) {
 	if err := addServiceManagedInstalls(cfg, []string{"Gone", "Keep"}); err != nil {
 		t.Fatal(err)
 	}
-	stubOptionalCatalog(t, []manifest.Item{{OptionalInstalls: []string{"Keep"}}}, nil, nil)
+	manifests := []manifest.Item{{OptionalInstalls: []string{"Keep"}}}
 	for _, preview := range []bool{true, false} {
 		cfg.CheckOnly = preview
-		if err := reconcileServiceManagedInstalls(cfg); err != nil {
+		if err := ReconcileSelections(managed.PreparedContext{Config: cfg, Manifests: manifests}); err != nil {
 			t.Fatal(err)
 		}
 		got, err := loadServiceLocalManifest(cfg)
@@ -221,40 +220,20 @@ func TestWithdrawnSelectionPreservesInstalledSoftware(t *testing.T) {
 	}
 }
 
-func TestScheduledRunRemovesSelectionOverriddenByAdministratorUninstall(t *testing.T) {
+func TestPreparedSelectionReconciliation(t *testing.T) {
 	cfg := config.Configuration{AppDataPath: t.TempDir()}
-	cfg.LocalManifests = []string{serviceLocalManifestPath(cfg)}
-	selection := manifest.Item{Name: "service-manifest", Installs: []string{"Conflict", "Keep"}}
-	if err := saveServiceLocalManifest(cfg, selection); err != nil {
+	if err := addServiceManagedInstalls(cfg, []string{"Conflict", "Keep"}); err != nil {
 		t.Fatal(err)
 	}
-
-	originalManifestGet := manifestGet
-	t.Cleanup(func() { manifestGet = originalManifestGet })
-	manifestGet = func(config.Configuration) ([]manifest.Item, []string, error) {
-		return []manifest.Item{
-			{Name: "administrator", OptionalInstalls: []string{"Keep", "Conflict"}, Uninstalls: []string{"Conflict"}},
-			selection,
-		}, nil, nil
-	}
-
-	managedRunCalled := false
-	_, err := executeCommand(cfg, Command{Action: actionRun}, func(config.Configuration) (managed.RunResult, error) {
-		managedRunCalled = true
-		got, loadErr := loadServiceLocalManifest(cfg)
-		if loadErr != nil {
-			return managed.RunResult{}, loadErr
-		}
-		if !slices.Equal(got.Installs, []string{"Keep"}) {
-			return managed.RunResult{}, fmt.Errorf("managed run saw unreconciled selections: %v", got.Installs)
-		}
-		return managed.RunResult{}, nil
-	})
-	if err != nil {
+	// An independent fetch would give a different answer for Keep.
+	stubOptionalCatalog(t, []manifest.Item{{}}, nil, nil)
+	ctx := managed.PreparedContext{Config: cfg, Manifests: []manifest.Item{{OptionalInstalls: []string{"Conflict", "Keep"}, Uninstalls: []string{"Conflict"}}}}
+	if err := ReconcileSelections(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !managedRunCalled {
-		t.Fatal("scheduled managed run was not called")
+	got, err := loadServiceLocalManifest(cfg)
+	if err != nil || !slices.Equal(got.Installs, []string{"Keep"}) {
+		t.Fatalf("got %v, %v", got.Installs, err)
 	}
 }
 

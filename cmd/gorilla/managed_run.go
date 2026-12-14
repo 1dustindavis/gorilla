@@ -17,6 +17,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 	"github.com/1dustindavis/gorilla/pkg/process"
 	"github.com/1dustindavis/gorilla/pkg/report"
+	"github.com/1dustindavis/gorilla/pkg/service"
 	"github.com/1dustindavis/gorilla/pkg/status"
 )
 
@@ -92,17 +93,17 @@ func managedRun(cfg config.Configuration) (managedrun.RunResult, error) {
 		return managedrun.RunResult{}, err
 	}
 	defer release()
-	return executeManagedRun(cfg)
+	return executeManagedRun(cfg, false)
 }
 
 func managedRunUnlocked(cfg config.Configuration) (managedrun.RunResult, error) {
 	if err := prepareManagedEnvironment(cfg, true); err != nil {
 		return managedrun.RunResult{}, err
 	}
-	return executeManagedRun(cfg)
+	return executeManagedRun(cfg, true)
 }
 
-func executeManagedRun(cfg config.Configuration) (managedrun.RunResult, error) {
+func executeManagedRun(cfg config.Configuration, serviceRun bool) (managedrun.RunResult, error) {
 	if err := gorillalog.NewLog(cfg); err != nil {
 		return managedrun.RunResult{}, fmt.Errorf("unable to initialize logger: %w", err)
 	}
@@ -114,6 +115,12 @@ func executeManagedRun(cfg config.Configuration) (managedrun.RunResult, error) {
 	if err != nil {
 		runReport.RunErrorCode = "repository_preparation_failed"
 		return managedrun.RunResult{}, err
+	}
+	if serviceRun {
+		if err := service.ReconcileSelections(ctx); err != nil {
+			runReport.RunErrorCode = "selection_reconciliation_failed"
+			return managedrun.RunResult{}, fmt.Errorf("reconcile App Catalog install selections: %w", err)
+		}
 	}
 	gorillalog.Info("Processing manifest...")
 	installs, uninstalls, updates := processManifestsFunc(ctx.Manifests)
@@ -211,7 +218,7 @@ func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAct
 		runReport.RunErrorCode = "targeted_result_missing"
 		return managedrun.ItemRunResult{}, fmt.Errorf("targeted InstallItem returned no result for %q", requestedItem)
 	case "RemoveItem":
-		if !manifest.Eligible(ctx.Manifests, requestedItem, true) {
+		if !manifest.Eligible(ctx.Manifests, requestedItem, true) || service.RequiredDependency(ctx, requestedItem) {
 			runReport.RunErrorCode = "not_optional"
 			return managedrun.ItemRunResult{}, managedrun.ErrIneligible
 		}

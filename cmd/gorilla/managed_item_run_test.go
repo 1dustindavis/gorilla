@@ -2,16 +2,25 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
+	"github.com/1dustindavis/gorilla/pkg/download"
+	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	"github.com/1dustindavis/gorilla/pkg/installer"
 	managed "github.com/1dustindavis/gorilla/pkg/managedrun"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 	"github.com/1dustindavis/gorilla/pkg/process"
+	"github.com/1dustindavis/gorilla/pkg/service"
 )
 
 func withManagedExecutionHooks(t *testing.T) {
@@ -142,6 +151,35 @@ func TestManagedItemRunInstallReturnsRootDependencyFailure(t *testing.T) {
 	}
 }
 
+func TestRemovalBlockedWhenDependencyBecomesRequired(t *testing.T) {
+	withManagedExecutionHooks(t)
+	cfg := targetedTestConfig(t)
+	required := false
+	manifestGetFunc = func(config.Configuration) ([]manifest.Item, []string, error) {
+		m := manifest.Item{OptionalInstalls: []string{"AppB"}}
+		if required {
+			m.Installs = []string{"AppA"}
+		}
+		return []manifest.Item{m}, nil, nil
+	}
+	catalogGetFunc = func(config.Configuration) (map[int]map[string]catalog.Item, error) {
+		installer := catalog.InstallerItem{Type: "msi", Location: "test.msi"}
+		return map[int]map[string]catalog.Item{1: {"AppA": {Installer: installer, Dependencies: []string{"Runtime"}}, "Runtime": {Installer: installer, Dependencies: []string{"AppB"}}, "AppB": {Installer: installer}}}, nil
+	}
+	before, err := prepareManagedExecution(cfg)
+	if err != nil || !manifest.Eligible(before.Manifests, "AppB", true) || service.RequiredDependency(before, "AppB") {
+		t.Fatalf("expected removable item at admission: %v", err)
+	}
+	required = true
+	processUninstallResultsFunc = func([]string, map[int]map[string]catalog.Item, string, string, bool) []process.ItemResult {
+		t.Fatal("removed required dependency")
+		return nil
+	}
+	if _, err := managedItemRun(cfg, "AppB", "RemoveItem"); !errors.Is(err, managed.ErrIneligible) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestManagedItemRunRemoveUsesRequestedItemOnly(t *testing.T) {
 	withManagedExecutionHooks(t)
 	cfg := targetedTestConfig(t)
@@ -194,6 +232,62 @@ func TestManagedItemRunRejectsUnsupportedActionBeforeExecution(t *testing.T) {
 	}
 	if !reflect.DeepEqual(result, managed.ItemRunResult{}) {
 		t.Fatalf("failure result = %#v, want zero value", result)
+	}
+}
+
+func TestServiceRunReconcilesPreparedSelectionsBeforeProcessing(t *testing.T) {
+	withManagedExecutionHooks(t)
+	var reads atomic.Int32
+	repo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, password, ok := r.BasicAuth()
+		if !ok || user != "repo-user" || password != "repo-password" {
+			http.Error(w, "authentication required", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path != "/manifests/main.yaml" {
+			t.Errorf("unexpected manifest request %s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		if reads.Add(1) != 1 {
+			t.Error("unexpected second manifest fetch")
+		}
+		_, _ = fmt.Fprint(w, "name: main\noptional_installs: [Keep, Gone]\nmanaged_uninstalls: [Gone]\n")
+	}))
+	defer repo.Close()
+
+	// Simulate the first repository read in a freshly started process.
+	download.SetConfig(config.Configuration{})
+	t.Cleanup(func() { download.SetConfig(config.Configuration{}) })
+	cfg := config.Configuration{
+		AppDataPath: t.TempDir(),
+		Manifest:    "main",
+		URL:         repo.URL + "/",
+		AuthUser:    "repo-user",
+		AuthPass:    "repo-password",
+	}
+
+	cfg.CachePath = t.TempDir()
+	manifestGetFunc = manifest.Get
+	cfg.CheckOnly = false
+	t.Cleanup(gorillalog.Close)
+	path := filepath.Join(cfg.AppDataPath, "service-manifest.yaml")
+	cfg.LocalManifests = []string{path}
+	if err := os.WriteFile(path, []byte("managed_installs: [Keep, Gone]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var executed []manifest.Item
+	processManifestsFunc = func(items []manifest.Item) ([]string, []string, []string) {
+		executed = items
+		data, err := os.ReadFile(path)
+		if err != nil || !strings.Contains(string(data), "Keep") || strings.Contains(string(data), "Gone") {
+			t.Fatalf("selection at execution: %s, %v", data, err)
+		}
+		return nil, nil, nil
+	}
+	result, err := managedRunUnlocked(cfg)
+	if err != nil || reads.Load() != 1 || len(executed) == 0 || !reflect.DeepEqual(result.Prepared.Manifests, executed) {
+		t.Fatalf("reads=%d, executed=%v, returned=%v, err=%v", reads.Load(), executed, result.Prepared.Manifests, err)
 	}
 }
 

@@ -24,6 +24,9 @@ func testAppCatalogItem(name string) appcatalog.Item {
 
 func TestPersistentManagedRunPublishesFromReturnedPreparedContext(t *testing.T) {
 	cfg := config.Configuration{AppDataPath: t.TempDir(), Catalogs: []string{"primary"}}
+	if err := addServiceManagedInstalls(cfg, []string{"Example"}); err != nil {
+		t.Fatal(err)
+	}
 	prepared := managedrun.PreparedContext{
 		Config:    cfg,
 		Manifests: []manifest.Item{{OptionalInstalls: []string{"Example"}}},

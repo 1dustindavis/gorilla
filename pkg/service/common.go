@@ -12,7 +12,6 @@ import (
 
 	"github.com/1dustindavis/gorilla/pkg/appcatalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
-	"github.com/1dustindavis/gorilla/pkg/download"
 	"github.com/1dustindavis/gorilla/pkg/managedrun"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 	"go.yaml.in/yaml/v4"
@@ -143,9 +142,6 @@ func executeCommand(cfg config.Configuration, cmd Command, managedRun managedrun
 	case actionRun:
 		if cmd.RunConfig != nil {
 			cfg = *cmd.RunConfig
-		}
-		if err := reconcileServiceManagedInstalls(cfg); err != nil {
-			return CommandResponse{}, fmt.Errorf("reconcile App Catalog install selections: %w", err)
 		}
 		_, err := managedRun(cfg)
 		return CommandResponse{Status: "ok"}, err
@@ -283,16 +279,13 @@ func clearLegacyServiceUninstalls(cfg config.Configuration) error {
 	return saveServiceLocalManifest(cfg, entry)
 }
 
-func reconcileServiceManagedInstalls(cfg config.Configuration) error {
+// ReconcileSelections persists the same eligibility decisions manifest.Get
+// already applied in memory for this service run.
+func ReconcileSelections(prepared managedrun.PreparedContext) error {
+	cfg, manifests := prepared.Config, prepared.Manifests
 	selection, err := loadServiceLocalManifest(cfg)
-	if err != nil || len(selection.Installs) == 0 {
+	if err != nil || len(selection.Installs) == 0 || len(manifests) == 0 {
 		return err
-	}
-	// Reconciliation can be the first repository access after service startup.
-	download.SetConfig(cfg)
-	manifests, _, err := manifestGet(cfg)
-	if err != nil {
-		return fmt.Errorf("retrieve manifests: %w", err)
 	}
 	_, requiredUninstalls := administratorRequirements(cfg, manifests, selection)
 	_, err = reconcileServiceSelection(cfg, selection, requiredUninstalls, manifests)

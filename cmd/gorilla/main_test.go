@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,14 +13,47 @@ import (
 
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/executionlock"
+	"github.com/1dustindavis/gorilla/pkg/facts"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	managed "github.com/1dustindavis/gorilla/pkg/managedrun"
 	"github.com/1dustindavis/gorilla/pkg/report"
 	"github.com/1dustindavis/gorilla/pkg/service"
 )
 
+func TestFactsDispatchNeverRunsSoftware(t *testing.T) {
+	oldCollect, oldGet, oldPath := collectFactsFunc, configGetFunc, config.ConfigPath()
+	t.Cleanup(func() {
+		collectFactsFunc, configGetFunc = oldCollect, oldGet
+		_ = flag.Set("config", oldPath)
+		_ = flag.CommandLine.Parse(nil)
+	})
+	configGetFunc = func() config.Configuration { t.Fatal("entered managed config path"); return config.Configuration{} }
+	dir := t.TempDir()
+	path := filepath.Join(dir, "custom.yaml")
+	if err := os.WriteFile(path, []byte("app_data_path: '"+filepath.ToSlash(dir)+"'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("inspection reached")
+	collectFactsFunc = func(got string) (facts.Snapshot, error) {
+		if got != dir {
+			t.Errorf("facts directory %q, want %q", got, dir)
+		}
+		return facts.Snapshot{}, stop
+	}
+	for _, args := range [][]string{{"gorilla", "facts", "-c", path}, {"gorilla", "facts", "--json", "--config", path}, {"gorilla", "-c", path, "facts", "--json"}} {
+		if err := run(args); !errors.Is(err, stop) {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	for _, args := range [][]string{{"gorilla", "-c", path, "fact"}, {"gorilla", "facts", "extra"}, {"gorilla", "--", "unexpected"}} {
+		if err := run(args); err == nil || errors.Is(err, stop) {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+}
+
 func resetMainHooks() {
-	configGetFunc = config.Get
+	configGetFunc = config.FromFlags
 	adminCheckFunc = adminCheck
 	mkdirAllFunc = os.MkdirAll
 	managedRunFunc = managedRun

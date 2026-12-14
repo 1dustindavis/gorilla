@@ -29,15 +29,8 @@ func (sr *serviceRunner) executeCommandWithAdmission(cmd Command) (CommandRespon
 	sr.admissionMu.Lock()
 	defer sr.admissionMu.Unlock()
 
-	if existing, ok := sr.operationForMutation(mutationID); ok {
-		if !operationIdentityMatches(existing, cmd.Items[0], cmd.Action) {
-			return CommandResponse{}, actionDeniedError{"mutation_id_conflict"}
-		}
-		return CommandResponse{
-			Status:          "ok",
-			OperationID:     existing.operationID,
-			ReusedOperation: true,
-		}, nil
+	if resp, handled, err := sr.existingMutationResponse(cmd); handled {
+		return resp, err
 	}
 
 	if sr.hasActiveOperationForItem(cmd.Items[0]) {
@@ -59,6 +52,32 @@ func (sr *serviceRunner) executeCommandWithAdmission(cmd Command) (CommandRespon
 	sr.operationsMu.Unlock()
 
 	return resp, nil
+}
+
+func (sr *serviceRunner) preflightMutationAdmission(cmd Command) (CommandResponse, bool, error) {
+	if (cmd.Action != actionInstallItem && cmd.Action != actionRemoveItem) || strings.TrimSpace(cmd.MutationID) == "" || len(cmd.Items) != 1 {
+		return CommandResponse{}, false, nil
+	}
+
+	sr.admissionMu.Lock()
+	defer sr.admissionMu.Unlock()
+	return sr.existingMutationResponse(cmd)
+}
+
+// existingMutationResponse requires admissionMu.
+func (sr *serviceRunner) existingMutationResponse(cmd Command) (CommandResponse, bool, error) {
+	existing, ok := sr.operationForMutation(strings.TrimSpace(cmd.MutationID))
+	if !ok {
+		return CommandResponse{}, false, nil
+	}
+	if !operationIdentityMatches(existing, cmd.Items[0], cmd.Action) {
+		return CommandResponse{}, true, actionDeniedError{"mutation_id_conflict"}
+	}
+	return CommandResponse{
+		Status:          "ok",
+		OperationID:     existing.operationID,
+		ReusedOperation: true,
+	}, true, nil
 }
 
 type serviceManagedRunError struct {

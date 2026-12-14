@@ -12,6 +12,7 @@ import (
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
+	"github.com/1dustindavis/gorilla/pkg/executionlock"
 	"github.com/1dustindavis/gorilla/pkg/managedrun"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 	"github.com/1dustindavis/gorilla/pkg/status"
@@ -37,6 +38,15 @@ func TestExecuteQueuedCommandOwnsAcceptedRemoveBeforeResponseDelivery(t *testing
 	}
 
 	var executions atomic.Int32
+	reachedHandoff := make(chan struct{})
+	continueExecution := make(chan struct{})
+	workerReleased := false
+	releaseWorker := func() {
+		if !workerReleased {
+			close(continueExecution)
+			workerReleased = true
+		}
+	}
 	sr := newServiceRunner(
 		cfg,
 		func(config.Configuration) (managedrun.RunResult, error) { return managedrun.RunResult{}, nil },
@@ -45,6 +55,14 @@ func TestExecuteQueuedCommandOwnsAcceptedRemoveBeforeResponseDelivery(t *testing
 			return managedrun.ItemRunResult{}, errors.New("forced execution failure")
 		},
 	)
+	sr.beforeItemExecLock = func() {
+		close(reachedHandoff)
+		<-continueExecution
+	}
+	defer func() {
+		releaseWorker()
+		sr.wg.Wait()
+	}()
 
 	// executeQueuedCommand is the ownership boundary. The pipe handler has not
 	// received this result or attempted to write an acknowledgement yet.
@@ -59,6 +77,56 @@ func TestExecuteQueuedCommandOwnsAcceptedRemoveBeforeResponseDelivery(t *testing
 		t.Fatal("accepted remove did not create one-time state")
 	}
 	cleanupPath := result.resp.CleanupPath
+	select {
+	case <-reachedHandoff:
+	case <-time.After(time.Second):
+		t.Fatal("targeted worker did not receive execution ownership")
+	}
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := sr.submit(canceledCtx, Command{
+		Action: actionRemoveItem, Items: []string{"Example"}, MutationID: "remove-1",
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled retry error = %v, want context canceled", err)
+	}
+	retryResult := make(chan queuedResult, 1)
+	go func() {
+		resp, err := sr.submit(context.Background(), Command{
+			Action: actionRemoveItem, Items: []string{"Example"}, MutationID: "remove-1",
+		})
+		retryResult <- queuedResult{resp: resp, err: err}
+	}()
+	select {
+	case retry := <-retryResult:
+		if retry.err != nil || !retry.resp.ReusedOperation || retry.resp.OperationID != result.resp.OperationID {
+			t.Fatalf("retry during execution = resp %+v, err %v", retry.resp, retry.err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("retry waited for targeted execution ownership")
+	}
+	conflictResult := make(chan queuedResult, 1)
+	go func() {
+		resp, err := sr.submit(context.Background(), Command{
+			Action: actionInstallItem, Items: []string{"Example"}, MutationID: "remove-1",
+		})
+		conflictResult <- queuedResult{resp: resp, err: err}
+	}()
+	select {
+	case conflict := <-conflictResult:
+		var denied actionDeniedError
+		if !errors.As(conflict.err, &denied) || denied.reason != "mutation_id_conflict" {
+			t.Fatalf("conflict during execution = %v, want mutation_id_conflict", conflict.err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("conflict waited for targeted execution ownership")
+	}
+	if release, err := executionlock.Acquire(cfg.AppDataPath); !errors.Is(err, executionlock.ErrActive) {
+		if release != nil {
+			release()
+		}
+		t.Fatalf("execution lock during handoff = %v, want active execution", err)
+	}
+	releaseWorker()
 
 	sr.wg.Wait()
 	if executions.Load() != 1 {
@@ -67,6 +135,11 @@ func TestExecuteQueuedCommandOwnsAcceptedRemoveBeforeResponseDelivery(t *testing
 	if _, err := os.Stat(cleanupPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("one-time removal state was not cleaned up: %v", err)
 	}
+	release, err := executionlock.Acquire(cfg.AppDataPath)
+	if err != nil {
+		t.Fatalf("execution lock remained held after cleanup: %v", err)
+	}
+	release()
 }
 
 func TestExecuteQueuedCommandSchedulesMutationOnlyOnce(t *testing.T) {

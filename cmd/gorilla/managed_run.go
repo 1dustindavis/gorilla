@@ -10,6 +10,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
+	"github.com/1dustindavis/gorilla/pkg/executionlock"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	"github.com/1dustindavis/gorilla/pkg/installer"
 	"github.com/1dustindavis/gorilla/pkg/managedrun"
@@ -20,17 +21,18 @@ import (
 )
 
 var (
-	adminCheckFunc               = adminCheck
-	mkdirAllFunc                 = os.MkdirAll
-	managedResultWarnFunc        = gorillalog.Warn
-	manifestGetFunc              = manifest.Get
-	catalogGetFunc               = catalog.Get
-	processManifestsFunc         = process.Manifests
-	processInstallResultsFunc    = process.InstallResults
-	processUninstallResultsFunc  = process.UninstallResults
-	processUpdateResultsFunc     = process.UpdateResults
-	processCleanUpFunc           = process.CleanUp
-	statusResetRegistryCacheFunc = status.ResetRegistryCache
+	adminCheckFunc                  = adminCheck
+	mkdirAllFunc                    = os.MkdirAll
+	managedResultWarnFunc           = gorillalog.Warn
+	manifestGetFunc                 = manifest.Get
+	catalogGetFunc                  = catalog.Get
+	processManifestsFunc            = process.Manifests
+	processInstallResultsFunc       = process.InstallResults
+	processUninstallResultsFunc     = process.UninstallResults
+	processUpdateResultsFunc        = process.UpdateResults
+	processCleanUpFunc              = process.CleanUp
+	statusResetRegistryCacheFunc    = status.ResetRegistryCache
+	acquireManagedExecutionLockFunc = executionlock.Acquire
 )
 
 func prepareManagedEnvironment(cfg config.Configuration, requireAdmin bool) error {
@@ -48,9 +50,6 @@ func prepareManagedEnvironment(cfg config.Configuration, requireAdmin bool) erro
 		return fmt.Errorf("unable to create cache directory: %w", err)
 	}
 
-	if err := gorillalog.NewLog(cfg); err != nil {
-		return fmt.Errorf("unable to initialize logger: %w", err)
-	}
 	return nil
 }
 
@@ -87,6 +86,25 @@ func prepareManagedExecution(cfg config.Configuration) (managedrun.PreparedConte
 func managedRun(cfg config.Configuration) (managedrun.RunResult, error) {
 	if err := prepareManagedEnvironment(cfg, true); err != nil {
 		return managedrun.RunResult{}, err
+	}
+	release, err := acquireManagedExecutionLockFunc(cfg.AppDataPath)
+	if err != nil {
+		return managedrun.RunResult{}, err
+	}
+	defer release()
+	return executeManagedRun(cfg)
+}
+
+func managedRunUnlocked(cfg config.Configuration) (managedrun.RunResult, error) {
+	if err := prepareManagedEnvironment(cfg, true); err != nil {
+		return managedrun.RunResult{}, err
+	}
+	return executeManagedRun(cfg)
+}
+
+func executeManagedRun(cfg config.Configuration) (managedrun.RunResult, error) {
+	if err := gorillalog.NewLog(cfg); err != nil {
+		return managedrun.RunResult{}, fmt.Errorf("unable to initialize logger: %w", err)
 	}
 	runReport := report.Start(cfg.Manifest, cfg.Catalogs, cfg.CheckOnly)
 	if !cfg.CheckOnly {
@@ -139,6 +157,28 @@ func managedItemRun(cfg config.Configuration, requestedItem, requestedAction str
 	}
 	if err := prepareManagedEnvironment(cfg, true); err != nil {
 		return managedrun.ItemRunResult{}, err
+	}
+	release, err := acquireManagedExecutionLockFunc(cfg.AppDataPath)
+	if err != nil {
+		return managedrun.ItemRunResult{}, err
+	}
+	defer release()
+	return executeManagedItemRun(cfg, requestedItem, requestedAction)
+}
+
+func managedItemRunUnlocked(cfg config.Configuration, requestedItem, requestedAction string) (managedrun.ItemRunResult, error) {
+	if requestedAction != "InstallItem" && requestedAction != "RemoveItem" {
+		return managedrun.ItemRunResult{}, fmt.Errorf("unsupported targeted managed item action %q", requestedAction)
+	}
+	if err := prepareManagedEnvironment(cfg, true); err != nil {
+		return managedrun.ItemRunResult{}, err
+	}
+	return executeManagedItemRun(cfg, requestedItem, requestedAction)
+}
+
+func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAction string) (managedrun.ItemRunResult, error) {
+	if err := gorillalog.NewLog(cfg); err != nil {
+		return managedrun.ItemRunResult{}, fmt.Errorf("unable to initialize logger: %w", err)
 	}
 	runReport := report.Start(cfg.Manifest, cfg.Catalogs, cfg.CheckOnly)
 	if !cfg.CheckOnly {

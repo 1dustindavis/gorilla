@@ -15,6 +15,10 @@ import (
 // run. This prevents a queued startup/periodic run from changing catalog state
 // between the requested action and the observation used to classify its result.
 func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action, itemName string, resp CommandResponse) (verified operationResultPayload, err error) {
+	return sr.executeManagedItemOperationWithOwnership(ctx, action, itemName, resp, false)
+}
+
+func (sr *serviceRunner) executeManagedItemOperationWithOwnership(ctx context.Context, action, itemName string, resp CommandResponse, executionOwned bool) (verified operationResultPayload, err error) {
 	runCfg := sr.cfg
 	if resp.RunConfig != nil {
 		runCfg = *resp.RunConfig
@@ -23,8 +27,10 @@ func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action
 	if sr.beforeItemExecLock != nil {
 		sr.beforeItemExecLock()
 	}
-	sr.execMutex.Lock()
-	defer sr.execMutex.Unlock()
+	if !executionOwned {
+		sr.execMutex.Lock()
+		defer sr.execMutex.Unlock()
+	}
 
 	var execution installer.Result
 	managedCompleted := false
@@ -47,6 +53,14 @@ func (sr *serviceRunner) executeManagedItemOperation(ctx context.Context, action
 	if err := ctx.Err(); err != nil {
 		return operationResultPayload{}, err
 	}
+	if !executionOwned {
+		releaseExecution, err := sr.acquireExecutionLock(sr.cfg.AppDataPath)
+		if err != nil {
+			return operationResultPayload{}, err
+		}
+		defer releaseExecution()
+	}
+
 	inProgressState := "Installing"
 	if action == actionRemoveItem {
 		inProgressState = "Removing"

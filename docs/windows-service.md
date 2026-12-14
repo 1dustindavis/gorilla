@@ -56,6 +56,12 @@ Run the service loop in the foreground for troubleshooting:
 gorilla.exe -c C:\ProgramData\gorilla\config.yaml -service
 ```
 
+Managed runs that share an `app_data_path` do not run at the same time. If the
+service or another standalone process already owns execution, Gorilla fails the
+new run immediately instead of waiting. The persistent
+`.gorilla-execution.lock` file only identifies the shared state; Windows releases
+its active file lock when the owning process exits or stops unexpectedly.
+
 ## Service commands
 
 Use `-S` or `-servicecmd` to communicate with the running service:

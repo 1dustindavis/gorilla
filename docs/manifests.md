@@ -32,7 +32,7 @@ Included manifests are loaded once by their requested name. Repeating an item in
 
 ## Conditional assignments
 
-Upgrade clients **and cleanup tooling** before using this key. Older clients ignore the entire block and older cleanup tools can delete packages referenced only inside it.
+Conditional manifest assignments require Gorilla 2.32.0 or later.
 
 ```yaml
 managed_installs: [SecurityAgent]

@@ -61,6 +61,8 @@ See [the package-info example](../examples/example_package-info.yaml).
 
 ## Repository cleanup
 
+For repositories that use conditional assignments, run cleanup with Gorilla 2.32.0 or later. Older versions can delete packages referenced only in conditional blocks.
+
 Preview repository cleanup with:
 
 ```text

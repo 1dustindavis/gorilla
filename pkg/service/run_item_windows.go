@@ -74,15 +74,14 @@ func (sr *serviceRunner) executeManagedItemOperationWithOwnership(ctx context.Co
 		ItemName: itemName,
 		Action:   appCatalogAction(action),
 	})
-	if err := reconcileServiceManagedInstalls(runCfg); err != nil {
-		return operationResultPayload{}, fmt.Errorf("reconcile service-managed installs before requested run: %w", err)
-	}
 
 	var details []optionalItemDetails
 	var detailsErr error
 	trigger := catalogSnapshotTargetedInstall
 
 	if sr.managedItemRun != nil {
+		// The targeted runner checks eligibility against its own prepared policy.
+		// Reconciling from a separate fetch here could erase a valid selection.
 		result, err := sr.managedItemRun(runCfg, itemName, action)
 		if err != nil {
 			if action == actionInstallItem && errors.Is(err, managedrun.ErrIneligible) {
@@ -105,6 +104,9 @@ func (sr *serviceRunner) executeManagedItemOperationWithOwnership(ctx context.Co
 			details, detailsErr = getOptionalItemDetails(sr.cfg)
 		}
 	} else {
+		if err := reconcileServiceManagedInstalls(runCfg); err != nil {
+			return operationResultPayload{}, fmt.Errorf("reconcile service-managed installs before requested run: %w", err)
+		}
 		if _, err := sr.managedRun(runCfg); err != nil {
 			return operationResultPayload{}, err
 		}

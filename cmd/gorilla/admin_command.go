@@ -24,16 +24,34 @@ func isAdminCommand(args []string) bool {
 
 func runAdmin(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: gorilla admin <build|cleanup>")
+		return fmt.Errorf("usage: gorilla admin <build|cleanup|validate>")
 	}
 
 	switch args[0] {
+	case "validate":
+		flags := flag.NewFlagSet("gorilla admin validate", flag.ContinueOnError)
+		repo := flags.String("repo", "", "repository path")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 {
+			return fmt.Errorf("unexpected validate argument %q", flags.Arg(0))
+		}
+		path, err := resolveAdminRepoPath(*repo)
+		if err != nil {
+			return err
+		}
+		if err := admin.Validate(path); err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, "Manifest validation passed")
+		return nil
 	case "build":
 		return runAdminBuild(args[1:], stdout)
 	case "cleanup":
 		return runAdminCleanup(args[1:], stdout)
 	default:
-		return fmt.Errorf("unknown admin command %q; usage: gorilla admin <build|cleanup>", args[0])
+		return fmt.Errorf("unknown admin command %q; usage: gorilla admin <build|cleanup|validate>", args[0])
 	}
 }
 

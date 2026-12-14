@@ -1,9 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/1dustindavis/gorilla/pkg/facts"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/managedrun"
@@ -31,6 +35,24 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 1 && args[1] == "facts" {
+		if len(args) > 3 || len(args) == 3 && args[2] != "--json" {
+			return fmt.Errorf("usage: gorilla facts [--json]")
+		}
+		s, err := facts.Collect(configGetFunc().AppDataPath)
+		if err != nil {
+			return err
+		}
+		if len(args) == 3 {
+			return json.NewEncoder(os.Stdout).Encode(s)
+		}
+		b, err := yaml.Marshal(s)
+		if err != nil {
+			return err
+		}
+		_, err = os.Stdout.Write(b)
+		return err
+	}
 	if isAdminCommand(args) {
 		return runAdmin(args[2:], os.Stdout)
 	}

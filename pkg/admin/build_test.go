@@ -227,3 +227,45 @@ uninstaller:
 		t.Fatal("accepted mixed MSI removal methods")
 	}
 }
+
+func TestBuildCatalogsPreservesCheckSelection(t *testing.T) {
+	repo := t.TempDir()
+	writePackageInfo(t, repo, "registry.yaml", `
+item_name: Registry
+catalog: base
+version: "2"
+check:
+  registry: {name: Example, version: "2"}
+`)
+	writePackageInfo(t, repo, "appx.yaml", `
+item_name: Appx
+catalog: base
+version: "2"
+check:
+  file: []
+  appx: {name: Example.Package, version: "2"}
+`)
+	writePackageInfo(t, repo, "files.yaml", `
+item_name: Files
+catalog: base
+version: "2"
+check:
+  file:
+    - path: first.exe
+    - path: second.exe
+`)
+	if _, err := BuildCatalogs(repo); err != nil {
+		t.Fatal(err)
+	}
+	items := readCatalog(t, repo, "base")
+	// Older clients select file detection for any non-nil slice.
+	if c := items["Registry"].Check; c.File != nil || c.Registry != (catalog.RegCheck{Name: "Example", Version: "2"}) {
+		t.Errorf("registry check after build = %#v", c)
+	}
+	if c := items["Appx"].Check; c.File != nil || c.Appx != (catalog.AppxCheck{Name: "Example.Package", Version: "2"}) {
+		t.Errorf("AppX check after build = %#v", c)
+	}
+	if files := items["Files"].Check.File; len(files) != 2 || files[0].Path != "first.exe" || files[1].Path != "second.exe" {
+		t.Errorf("ordered file checks after build = %#v", files)
+	}
+}

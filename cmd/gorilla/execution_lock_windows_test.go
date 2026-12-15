@@ -50,7 +50,7 @@ func TestManagedExecutionLockReleasedAfterRunFailureAndPanic(t *testing.T) {
 		CheckOnly:   true,
 	}
 
-	manifestGetFunc = func(config.Configuration) ([]manifest.Item, []string, error) {
+	manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
 		return nil, nil, errors.New("forced preparation failure")
 	}
 	if _, err := managedRun(cfg); err == nil {
@@ -58,7 +58,7 @@ func TestManagedExecutionLockReleasedAfterRunFailureAndPanic(t *testing.T) {
 	}
 	assertExecutionLockAvailable(t, appDataPath)
 
-	manifestGetFunc = func(config.Configuration) ([]manifest.Item, []string, error) {
+	manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
 		panic("forced managed run panic")
 	}
 	func() {

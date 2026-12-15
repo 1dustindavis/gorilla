@@ -22,7 +22,7 @@ func TestManagedRunPreparationFailuresReturnZeroResult(t *testing.T) {
 		{
 			name: "manifest",
 			fail: func() {
-				manifestGetFunc = func(config.Configuration) ([]manifest.Item, []string, error) {
+				manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
 					return nil, nil, errors.New("manifest boom")
 				}
 			},

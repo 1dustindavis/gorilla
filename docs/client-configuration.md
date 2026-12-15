@@ -28,11 +28,7 @@ service_interval: 1h
 - `local_manifests`: Optional list of local manifest paths processed after remote manifests.
 - `app_data_path`: Working directory for cache, logs, reports, and the service manifest. Defaults to `%ProgramData%\gorilla`.
   Package downloads enter the cache only after their hash matches. A failed download leaves the previous cached file alone.
-  Managed runs write `GorillaReport.json` directly in this directory, including targeted App Catalog installs and removals.
-  The file describes the latest run. `InstalledItems` and `UninstalledItems` list completed work. Installs and updates share the install list.
-  `Results` includes every requested item, its action, outcome, and any error code. `RunErrorCode` records a repository setup failure.
-  Check-only runs print the report without saving it. `CheckOnly` is true, item lists show planned work, and result outcomes are `planned`.
-
+  Gorilla writes the latest [run report](#run-report) to `GorillaReport.json` in this directory.
 - `service_interval`: Interval between service runs in Go duration format, such as `30m`, `1h`, or `2h`. Defaults to `1h`.
 - `auth_user` and `auth_pass`: Optional HTTP Basic Authentication credentials.
 - `tls_auth`: Enables mutual TLS when `true`.
@@ -40,3 +36,14 @@ service_interval: 1h
 - `verbose`, `debug`, and `checkonly`: Optional runtime behavior flags.
 
 Repository administration does not use client configuration. See [Repository administration](repo-admin-tools.md).
+
+## Run report
+
+Each managed run, including an App Catalog install or removal, replaces `GorillaReport.json`.
+
+- `Manifest` is the configured starting manifest. `Manifests`, `LocalManifests`, and `Catalog` list what Gorilla successfully loaded, in order.
+- `Conditions` shows the manifest, block number, line, and outcome for each [conditional assignment](manifests.md#conditional-assignments). It omits expressions and fact values.
+- `Results` shows each item's action, outcome, and error code. `InstalledItems` includes successful installs and updates. `UninstalledItems` lists successful removals.
+- `RunErrorCode` identifies a run-wide failure. If a file failed to load, check `FailedManifest` or `FailedCatalog`.
+
+Run `gorilla -C` to preview changes without replacing the saved report. Planned actions show up as `planned`. If a file fails to load, Gorilla prints a partial report and exits with an error.

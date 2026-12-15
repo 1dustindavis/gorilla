@@ -564,6 +564,8 @@ jobs:
       uses: ncipollo/release-action@v1
       with:
         allowUpdates: false
+        immutableCreate: true
+        artifactErrorsFailBuild: true
         prerelease: true
         makeLatest: false
         bodyFile: release-notes.md
@@ -577,6 +579,8 @@ jobs:
       uses: ncipollo/release-action@v1
       with:
         allowUpdates: false
+        immutableCreate: true
+        artifactErrorsFailBuild: true
         prerelease: false
         makeLatest: true
         generateReleaseNotes: true

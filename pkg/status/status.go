@@ -143,18 +143,18 @@ func checkScript(catalogItem catalog.Item, cachePath string, installType string)
 		return false, err
 	}
 
-	// Build the command to execute the script
-	psArgs := subprocess.PowerShellFileArguments(tmpScript)
+	defer func() {
+		if err := os.Remove(tmpScript); err != nil && !os.IsNotExist(err) {
+			gorillalog.Warn("Unable to remove temporary check script:", tmpScript, err)
+		}
+	}()
+	return runCheckScript(tmpScript, installType)
+}
 
-	// Execute the script
-	cmd := execCommand(subprocess.PowerShellPath(), psArgs...)
+func runCheckScript(script, installType string) (actionNeeded bool, checkErr error) {
+	cmd := execCommand(subprocess.PowerShellPath(), subprocess.PowerShellFileArguments(script)...)
 	result, err := runProcess(cmd)
 	cmdSuccess := cmd.ProcessState != nil && cmd.ProcessState.Success()
-
-	// Delete the temporary script
-	if err := os.Remove(tmpScript); err != nil && !os.IsNotExist(err) {
-		gorillalog.Warn("Unable to remove temporary check script:", tmpScript, err)
-	}
 
 	// Log results
 	gorillalog.Debug("Command Error:", err)
@@ -328,7 +328,12 @@ func checkAppxEvidence(catalogItem catalog.Item, installType string) (actionNeed
 
 // CheckStatus determines the method for checking status
 func CheckStatus(catalogItem catalog.Item, installType, cachePath string) (actionNeeded bool, checkErr error) {
-	result, err := observe(catalogItem, installType, cachePath, false)
+	return CheckStatusWithPackages(catalogItem, installType, cachePath, "")
+}
+
+// CheckStatusWithPackages also resolves repository-backed script checks.
+func CheckStatusWithPackages(catalogItem catalog.Item, installType, cachePath, urlPackages string) (bool, error) {
+	result, err := observe(catalogItem, installType, cachePath, urlPackages, false)
 	return result.ActionNeeded, err
 }
 
@@ -336,18 +341,36 @@ func CheckStatus(catalogItem catalog.Item, installType, cachePath string) (actio
 // evidence needed by service consumers. Selection precedence is intentionally
 // identical to the historical CheckStatus implementation.
 func Observe(catalogItem catalog.Item, installType, cachePath string) (Observation, error) {
-	return observe(catalogItem, installType, cachePath, true)
+	return ObserveWithPackages(catalogItem, installType, cachePath, "")
+}
+
+// ObserveWithPackages uses the same package source as managed execution.
+func ObserveWithPackages(catalogItem catalog.Item, installType, cachePath, urlPackages string) (Observation, error) {
+	return observe(catalogItem, installType, cachePath, urlPackages, true)
 }
 
 // conservativeRegistry affects only the evidence returned for ambiguous
 // registry substring matches. CheckStatus keeps its historical first-match
 // action decision; the richer service observation must not expose that
 // nondeterministic match as authoritative presence or version evidence.
-func observe(catalogItem catalog.Item, installType, cachePath string, conservativeRegistry bool) (Observation, error) {
+func observe(catalogItem catalog.Item, installType, cachePath, urlPackages string, conservativeRegistry bool) (Observation, error) {
 
-	if catalogItem.Check.Script != "" {
+	if err := catalogItem.ValidateFiles(); err != nil {
+		return observation(DetectionFailed, "", "check_failed", false), err
+	}
+	if catalogItem.Check.HasScript() {
 		gorillalog.Info("Checking status via script:", catalogItem.DisplayName)
-		actionNeeded, err := checkScript(catalogItem, cachePath, installType)
+		var actionNeeded bool
+		var err error
+		if file := catalogItem.Check.ScriptFile; file != nil {
+			var script string
+			script, err = file.Cache(urlPackages, cachePath)
+			if err == nil {
+				actionNeeded, err = runCheckScript(script, installType)
+			}
+		} else {
+			actionNeeded, err = checkScript(catalogItem, cachePath, installType)
+		}
 		state := Unknown
 		detail := "script_requirement_satisfied"
 		if actionNeeded {

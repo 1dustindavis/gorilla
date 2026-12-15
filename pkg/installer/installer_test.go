@@ -162,7 +162,7 @@ func TestHelperProcess(t *testing.T) {
 	os.Exit(0)
 }
 
-func fakeCheckStatus(catalogItem catalog.Item, installType string, cachePath string) (install bool, checkErr error) {
+func fakeCheckStatus(catalogItem catalog.Item, installType string, cachePath string, _ string) (install bool, checkErr error) {
 	// Catch special names used in tests
 	if catalogItem.DisplayName == statusActionNoError {
 		gorillalog.Warn("Running Development Tests!")
@@ -681,13 +681,13 @@ func TestInstallResultReportsStructuredOutcomes(t *testing.T) {
 	item := msiItem
 	item.DisplayName = "Example"
 
-	statusCheckStatus = func(catalog.Item, string, string) (bool, error) { return false, nil }
+	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return false, nil }
 	result := InstallResult(item, "install", "https://example.com/", "testdata/", false)
 	if result.Outcome != OutcomeAlreadyCurrent || result.ErrorCode != "" || result.Message != "Item not needed" {
 		t.Fatalf("unexpected no-action result: %+v", result)
 	}
 
-	statusCheckStatus = func(catalog.Item, string, string) (bool, error) { return true, nil }
+	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
 	installItemFunc = func(catalog.Item, string, string) (string, error) { return "", errors.New("exit code 1") }
 	result = InstallResult(item, "install", "https://example.com/", "testdata/", false)
 	if result.Outcome != OutcomeFailed || result.ErrorCode != "installer_failed" || !strings.Contains(result.Message, "exit code 1") {

@@ -89,7 +89,7 @@ func TestExecuteCommandInstallWritesManifestAndDoesNotRunInline(t *testing.T) {
 			DisplayName: "Google Chrome", Installer: catalog.InstallerItem{Type: "msi", Location: "chrome.msi"},
 		}}}, nil
 	}
-	statusObserve = func(catalog.Item, string, string) (status.Observation, error) {
+	statusObserve = func(catalog.Item, string, string, string) (status.Observation, error) {
 		return status.Observation{State: status.Absent}, nil
 	}
 

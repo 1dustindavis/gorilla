@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/1dustindavis/gorilla/pkg/catalog"
 )
 
 const DefaultKeepVersions = 3
@@ -175,8 +177,17 @@ func planCleanup(repoPath string, options CleanupOptions) (CleanupPlan, error) {
 	if err != nil {
 		return CleanupPlan{}, err
 	}
+	// A case mismatch can resolve on Windows but still look abandoned to a
+	// case-sensitive map. Never remove that file during cleanup.
+	folded := make(map[string]bool, len(survivingReferences))
+	for ref := range survivingReferences {
+		folded[strings.ToUpper(ref)] = true
+	}
 	for _, asset := range managedAssets {
 		if _, ok := survivingReferences[asset]; !ok {
+			if folded[strings.ToUpper(asset)] {
+				return CleanupPlan{}, fmt.Errorf("asset %q differs in case from a package-info reference", asset)
+			}
 			plan.AbandonedFiles = append(plan.AbandonedFiles, asset)
 		}
 	}
@@ -232,6 +243,16 @@ func packageInfoAssetReferences(record packageInfoRecord) ([]string, error) {
 		record.Item.Icon,
 		record.Item.Installer.Location,
 		record.Item.Uninstaller.Location,
+	}
+	for _, action := range []catalog.InstallerItem{record.Item.Installer, record.Item.Uninstaller} {
+		for _, file := range action.AdditionalFiles {
+			raw = append(raw, file.Location)
+		}
+	}
+	for _, script := range []*catalog.FileRef{record.Item.Check.ScriptFile, record.Item.PreScriptFile, record.Item.PostScriptFile} {
+		if script != nil {
+			raw = append(raw, script.Location)
+		}
 	}
 	seen := make(map[string]struct{})
 	for _, value := range raw {

@@ -16,7 +16,7 @@ func TestRestartConvergenceSkipsInstallerWhenDetectionIsSatisfied(t *testing.T) 
 
 	statusChecks := 0
 	installerCalls := 0
-	statusCheckStatus = func(catalog.Item, string, string) (bool, error) {
+	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) {
 		statusChecks++
 		// A fresh service process performing normal managed convergence sees that
 		// the selected install is already satisfied by the interrupted/previous run.

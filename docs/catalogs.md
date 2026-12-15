@@ -34,12 +34,13 @@ See [the complete example catalog](../examples/example_catalog.yaml).
 - `check`: One status-check definition.
 - `installer`: Installation metadata.
 - `uninstaller`: Removal metadata for `managed_uninstalls` and optional removals.
-- `preinstall_script`: PowerShell run before installation; a nonzero exit stops the install.
-- `postinstall_script`: PowerShell run after the installation attempt; a nonzero exit is reported as an error.
+- `preinstall_script`: PowerShell run before installation. A nonzero exit stops the install.
+- `postinstall_script`: PowerShell run after a successful installation. A nonzero exit is reported as an error.
+- `preinstall_script_file`, `postinstall_script_file`: [PowerShell files](#script) for the same steps.
 
 ## Status checks
 
-Gorilla selects the first configured check in this order: `script`, `file`, `registry`, then `appx`.
+Gorilla selects the first configured check in this order: `script` or `script_file`, `file`, `registry`, then `appx`.
 
 ### File
 
@@ -63,6 +64,22 @@ check:
 ```
 
 For installs and updates, exit `0` means action is needed and a nonzero exit means no action. Removal uses the inverse interpretation.
+
+To keep a script in the repository, use `script_file` for a check or `preinstall_script_file` and `postinstall_script_file` for installation.
+
+```yaml
+check:
+  script_file:
+    location: packages/example/check.ps1
+    hash: <sha256>
+postinstall_script_file:
+  location: packages/shared/configure.ps1
+  hash: <sha256>
+```
+
+Use either a file or an inline script for each step. Several items can use the same `.ps1` file. To run a script as the installer or uninstaller, use `type: ps1`.
+
+Keep check scripts read-only. Gorilla runs them during CheckOnly and when refreshing App Catalog. If Gorilla can't retrieve or verify a check script, the check fails.
 
 ### Registry
 
@@ -92,6 +109,33 @@ check:
 - `location`: Package path relative to `url_packages` or `url`.
 - `hash`: Required SHA-256 of the package.
 - `arguments`: Optional arguments for MSI, EXE, or MSIX installation and EXE removal.
+- `additional_files`: [Files the installer or uninstaller needs](#additional-files).
 - `package_id`: Optional Chocolatey package ID for `nupkg`; setting it avoids ambiguous automatic detection.
 
 For MSIX removal, set `uninstaller.type: msix`. No uninstaller `location` or `hash` is needed; Gorilla uses `check.appx.name` to remove the provisioned package and per-user registrations.
+
+## Additional files
+
+If an MSI needs a transform, put both files in the same repository directory.
+
+```yaml
+installer:
+  type: msi
+  location: packages/example/1.2.3/setup.msi
+  hash: <sha256>
+  arguments:
+    - TRANSFORMS=site.mst
+  additional_files:
+    - location: packages/example/1.2.3/site.mst
+      hash: <sha256>
+```
+
+Use `additional_files` with `msi`, `exe` or `ps1`. Give each file a unique name, ignoring case. Use a separate directory for each version. Gorilla starts the installer in that directory in the cache, so arguments can refer to files by name. List any files needed for removal under `uninstaller.additional_files`.
+
+Gorilla downloads the files you list. The installer decides how to use them. For example, an EXE can take `arguments: ["/configure", "settings.xml"]`. If a patch needs an absolute path, a PowerShell installer can use `$PSScriptRoot` to locate the patch.
+
+## Repository files
+
+Use paths relative to `url_packages` or `url`, with forward slashes. Supply the SHA-256 hash of each file. Make sure only administrators and SYSTEM can modify the cache. Gorilla reuses cached files when their hashes match. For items with additional files or external installation scripts, Gorilla verifies the installer and all required files and scripts before running the first step. CheckOnly retrieves only the check script.
+
+Upgrade clients and [repository administration tools](repo-admin-tools.md) before using these keys. Older clients can ignore required files or scripts. If you upgrade in stages, assign a separate catalog to the upgraded clients.

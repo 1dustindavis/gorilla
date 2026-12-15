@@ -235,6 +235,15 @@ try {
     $exeUninstallerPath = Join-Path $repoRoot "packages/exe/marker-uninstaller.exe"
     $exeInstallerHash = (Get-FileHash -LiteralPath $exeInstallerPath -Algorithm SHA256).Hash.ToLowerInvariant()
     $exeUninstallerHash = (Get-FileHash -LiteralPath $exeUninstallerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    # Exercise a repository script check and an installer that needs a neighboring file.
+    $targetedDir = Join-Path $repoRoot "packages/targeted"
+    New-Item -ItemType Directory -Path $targetedDir -Force | Out-Null
+    $checkPath = Join-Path $targetedDir "check.ps1"
+    $installPath = Join-Path $targetedDir "install.ps1"
+    $settingsPath = Join-Path $targetedDir "settings.txt"
+    Set-Content -LiteralPath $checkPath -Value "if (Test-Path -LiteralPath '$targetedMarker') { exit 1 }; exit 0"
+    Set-Content -LiteralPath $installPath -Value "Copy-Item -LiteralPath '.\settings.txt' -Destination '$targetedMarker' -ErrorAction Stop"
+    Set-Content -LiteralPath $settingsPath -Value "requested" -NoNewline
     $catalogPath = Join-Path $repoRoot "catalogs/integration.yaml"
     @"
 
@@ -263,16 +272,16 @@ StartupSentinel:
 TargetedOptional:
   display_name: TargetedOptional
   check:
-    file:
-      - path: '$targetedMarker'
+    script_file:
+      location: packages/targeted/check.ps1
+      hash: $((Get-FileHash -LiteralPath $checkPath).Hash)
   installer:
-    type: exe
-    location: packages/exe/marker-installer.exe
-    hash: $exeInstallerHash
-    arguments:
-      - -action=install
-      - -marker=$targetedMarker
-      - -version=requested
+    type: ps1
+    location: packages/targeted/install.ps1
+    hash: $((Get-FileHash -LiteralPath $installPath).Hash)
+    additional_files:
+      - location: packages/targeted/settings.txt
+        hash: $((Get-FileHash -LiteralPath $settingsPath).Hash)
   uninstaller:
     type: exe
     location: packages/exe/marker-uninstaller.exe

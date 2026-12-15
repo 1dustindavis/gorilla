@@ -28,7 +28,7 @@ func TestPreparedOptionalProjectionDoesNotRetrieveRepository(t *testing.T) {
 
 	checkedAt := time.Date(2026, 9, 29, 20, 0, 0, 0, time.UTC)
 	observed := 0
-	statusObserve = func(item catalog.Item, _, _ string) (status.Observation, error) {
+	statusObserve = func(item catalog.Item, _, _, _ string) (status.Observation, error) {
 		observed++
 		return status.Observation{State: status.Installed, CheckedAtUTC: checkedAt}, nil
 	}

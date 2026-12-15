@@ -98,7 +98,7 @@ func TestTargetedExecutionPanicCompletesTrackedOperationAndCleansUp(t *testing.T
 func TestTargetedVerificationPanicPreservesExecutionEvidence(t *testing.T) {
 	cfg := config.Configuration{AppDataPath: t.TempDir()}
 	stubOptionalCatalog(t, nil, nil, nil)
-	statusObserve = func(catalog.Item, string, string) (status.Observation, error) {
+	statusObserve = func(catalog.Item, string, string, string) (status.Observation, error) {
 		panic("observation panicked")
 	}
 

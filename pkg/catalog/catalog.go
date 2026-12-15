@@ -12,34 +12,38 @@ import (
 
 // Item contains an individual entry from the catalog
 type Item struct {
-	Dependencies []string      `yaml:"dependencies"`
-	DisplayName  string        `yaml:"display_name"`
-	Description  string        `yaml:"description,omitempty" json:"description,omitempty"`
-	Icon         string        `yaml:"icon,omitempty" json:"icon,omitempty"`
-	Check        InstallCheck  `yaml:"check"`
-	Installer    InstallerItem `yaml:"installer"`
-	Uninstaller  InstallerItem `yaml:"uninstaller"`
-	Version      string        `yaml:"version"`
-	BlockingApps []string      `yaml:"blocking_apps"`
-	PreScript    string        `yaml:"preinstall_script"`
-	PostScript   string        `yaml:"postinstall_script"`
+	Dependencies   []string      `yaml:"dependencies"`
+	DisplayName    string        `yaml:"display_name"`
+	Description    string        `yaml:"description,omitempty" json:"description,omitempty"`
+	Icon           string        `yaml:"icon,omitempty" json:"icon,omitempty"`
+	Check          InstallCheck  `yaml:"check"`
+	Installer      InstallerItem `yaml:"installer"`
+	Uninstaller    InstallerItem `yaml:"uninstaller"`
+	Version        string        `yaml:"version"`
+	BlockingApps   []string      `yaml:"blocking_apps"`
+	PreScript      string        `yaml:"preinstall_script"`
+	PostScript     string        `yaml:"postinstall_script"`
+	PreScriptFile  *FileRef      `yaml:"preinstall_script_file,omitempty" json:",omitempty"`
+	PostScriptFile *FileRef      `yaml:"postinstall_script_file,omitempty" json:",omitempty"`
 }
 
 // InstallerItem holds information about how to install a catalog item
 type InstallerItem struct {
-	Type      string   `yaml:"type"`
-	Location  string   `yaml:"location"`
-	Hash      string   `yaml:"hash"`
-	PackageID string   `yaml:"package_id"`
-	Arguments []string `yaml:"arguments"`
+	Type            string    `yaml:"type"`
+	Location        string    `yaml:"location"`
+	Hash            string    `yaml:"hash"`
+	PackageID       string    `yaml:"package_id"`
+	Arguments       []string  `yaml:"arguments"`
+	AdditionalFiles []FileRef `yaml:"additional_files,omitempty" json:",omitempty"`
 }
 
 // InstallCheck holds information about how to check the status of a catalog item
 type InstallCheck struct {
-	File     []FileCheck `yaml:"file"`
-	Script   string      `yaml:"script"`
-	Registry RegCheck    `yaml:"registry"`
-	Appx     AppxCheck   `yaml:"appx"`
+	File       []FileCheck `yaml:"file"`
+	Script     string      `yaml:"script"`
+	ScriptFile *FileRef    `yaml:"script_file,omitempty" json:",omitempty"`
+	Registry   RegCheck    `yaml:"registry"`
+	Appx       AppxCheck   `yaml:"appx"`
 }
 
 // FileCheck holds information about checking via a file

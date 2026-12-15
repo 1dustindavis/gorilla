@@ -113,7 +113,7 @@ func TestInstallReturnsInstallerCommandError(t *testing.T) {
 	}()
 
 	download.SetConfig(downloadCfg)
-	statusCheckStatus = func(catalog.Item, string, string) (bool, error) { return true, nil }
+	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
 	runnerErr := errors.New("deliberate installer failure")
 	runCommand = func(string, []string) (subprocess.Result, error) {
 		return subprocess.Result{Stdout: "runner output"}, runnerErr
@@ -151,7 +151,7 @@ func TestInstallReturnsUninstallerCommandError(t *testing.T) {
 	}()
 
 	download.SetConfig(downloadCfg)
-	statusCheckStatus = func(catalog.Item, string, string) (bool, error) { return true, nil }
+	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
 	runnerErr := errors.New("deliberate uninstaller failure")
 	runCommand = func(string, []string) (subprocess.Result, error) {
 		return subprocess.Result{Stdout: "runner output"}, runnerErr
@@ -178,7 +178,7 @@ func TestCheckOnlyDoesNotRunInstallers(t *testing.T) {
 		uninstallItemFunc = originalUninstall
 	})
 
-	statusCheckStatus = func(catalog.Item, string, string) (bool, error) { return true, nil }
+	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
 	failIfRun := func(catalog.Item, string, string) (string, error) {
 		t.Fatal("check-only mode executed an installer or uninstaller")
 		return "", nil

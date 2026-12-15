@@ -75,8 +75,16 @@ func main() {
     action := flag.String("action", "install", "install or uninstall")
     marker := flag.String("marker", "", "marker file path")
     version := flag.String("version", "", "marker content")
+    versionFile := flag.String("version-file", "", "read marker content from a relative path")
     flag.Parse()
 
+    if *versionFile != "" {
+        data, err := os.ReadFile(*versionFile)
+        if err != nil {
+            os.Exit(1)
+        }
+        *version = string(data)
+    }
     if *marker == "" {
         os.Exit(2)
     }
@@ -102,6 +110,8 @@ $exeUninstall = Join-Path $packagesRoot "exe/marker-uninstaller.exe"
 New-Item -ItemType Directory -Path (Split-Path -Path $exeInstall -Parent) -Force | Out-Null
 & go build -o $exeInstall $helperGo
 Copy-Item -LiteralPath $exeInstall -Destination $exeUninstall -Force
+$exeConfig = Join-Path $packagesRoot "exe/version.txt"
+Set-Content -LiteralPath $exeConfig -Value "2.0.0" -NoNewline -Encoding ascii
 
 Write-Host "Creating ps1 installer fixtures"
 $ps1InstallV1 = Join-Path $packagesRoot "scripts/marker-install-v1.ps1"
@@ -194,6 +204,12 @@ function Build-Msi {
     $markerTxt = Join-Path $versionRoot "msi.txt"
     Set-Content -LiteralPath $markerTxt -Value $Version -NoNewline
 
+    # The update needs an external cabinet next to the MSI.
+    $media = if ($Version -eq "2.0.0") {
+        '<Media Id="1" Cabinet="update.cab" EmbedCab="no" />'
+    } else {
+        '<MediaTemplate EmbedCab="yes" />'
+    }
     $wxs = Join-Path $versionRoot "fixture.wxs"
     @"
 <?xml version="1.0" encoding="UTF-8"?>
@@ -201,7 +217,7 @@ function Build-Msi {
   <Product Id="*" Name="gorilla-it-msi" Language="1033" Version="$Version" Manufacturer="gorilla-it" UpgradeCode="4BB76213-C480-4B66-BB00-5D66FC791F09">
     <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" />
     <MajorUpgrade DowngradeErrorMessage="A newer version is already installed." />
-    <MediaTemplate EmbedCab="yes" />
+    $media
     <Feature Id="MainFeature" Title="MainFeature" Level="1">
       <ComponentRef Id="MarkerComponent" />
     </Feature>
@@ -351,6 +367,7 @@ $hashNupkgV1 = Get-FileSha256 -Path $nupkgV1
 $hashNupkgV2 = Get-FileSha256 -Path $nupkgV2
 $hashMsiV1 = Get-FileSha256 -Path $msiV1
 $hashMsiV2 = Get-FileSha256 -Path $msiV2
+$hashCab = Get-FileSha256 -Path (Join-Path $packagesRoot "msi/update.cab")
 $hashMsixV1 = Get-FileSha256 -Path $msixV1
 $hashMsixV2 = Get-FileSha256 -Path $msixV2
 $hashMsixNoUninstallerV1 = Get-FileSha256 -Path $msixNoUninstallerV1
@@ -402,7 +419,10 @@ $(Build-CheckScript -Path $exeMarker -Target "2.0.0" | ForEach-Object { "      $
     arguments:
       - -action=install
       - -marker=$exeMarker
-      - -version=2.0.0
+      - -version-file=version.txt
+    additional_files:
+      - location: packages/exe/version.txt
+        hash: $(Get-FileSha256 -Path $exeConfig)
   uninstaller:
     type: exe
     location: packages/exe/marker-uninstaller.exe
@@ -436,6 +456,9 @@ $(Build-CheckScript -Path $msiMarker -Target "2.0.0" | ForEach-Object { "      $
     type: msi
     location: packages/msi/gorilla-it-msi-2.0.0.msi
     hash: $hashMsiV2
+    additional_files:
+      - location: packages/msi/update.cab
+        hash: $hashCab
   uninstaller:
     type: msi
     location: packages/msi/gorilla-it-msi-2.0.0.msi

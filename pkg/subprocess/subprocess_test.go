@@ -179,6 +179,61 @@ func TestPowerShellArguments(t *testing.T) {
 	}
 }
 
+func TestPowerShellSingleQuote(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"plain value", "Gorilla.Test.App", "'Gorilla.Test.App'"},
+		{"empty value", "", "''"},
+		{"spaces are kept", "Contoso Video Editor", "'Contoso Video Editor'"},
+		{"windows path", `C:\ProgramData\gorilla\cache\app.msix`, `'C:\ProgramData\gorilla\cache\app.msix'`},
+		{"single quote is doubled", "Bob's Editor", "'Bob''s Editor'"},
+		{"repeated quotes", "a'b'c", "'a''b''c'"},
+		{"quote only", "'", "''''"},
+		{"statement separator stays literal", "app'; Remove-Item C:\\ -Recurse #", "'app''; Remove-Item C:\\ -Recurse #'"},
+		{"variables are not expanded", "$(Get-Date)", "'$(Get-Date)'"},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := PowerShellSingleQuote(tt.value); got != tt.want {
+				t.Fatalf("PowerShellSingleQuote(%q) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+// A quoted value must always be a single balanced literal, otherwise the rest
+// of the command could be reinterpreted as PowerShell code.
+func TestPowerShellSingleQuoteStaysOneLiteral(t *testing.T) {
+	for _, value := range []string{
+		"plain",
+		"Bob's Editor",
+		"'",
+		"''",
+		"a'b'c'",
+		"x'; Write-Output pwned; '",
+	} {
+		quoted := PowerShellSingleQuote(value)
+		if !strings.HasPrefix(quoted, "'") || !strings.HasSuffix(quoted, "'") {
+			t.Fatalf("quoted %q = %q, want surrounding single quotes", value, quoted)
+		}
+		// Every quote in the body must be part of a doubled pair.
+		body := quoted[1 : len(quoted)-1]
+		for i := 0; i < len(body); i++ {
+			if body[i] != '\'' {
+				continue
+			}
+			if i+1 >= len(body) || body[i+1] != '\'' {
+				t.Fatalf("quoted %q = %q has an unpaired quote at %d", value, quoted, i)
+			}
+			i++
+		}
+	}
+}
+
 func helperCommand(t *testing.T, mode string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=TestSubprocessHelper", "--", mode)

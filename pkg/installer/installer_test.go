@@ -558,6 +558,33 @@ func TestUninstallItemMsixMissingName(t *testing.T) {
 	}
 }
 
+// TestUninstallItemMsixQuotesAppxName verifies a display name containing a
+// single quote stays inside the PowerShell string literal instead of ending it
+// early and changing the rest of the command.
+func TestUninstallItemMsixQuotesAppxName(t *testing.T) {
+	execCommand = fakeExecCommand
+	defer func() { execCommand = origExec }()
+
+	runner := fakeInstallerRunner("chef-client")
+	cachePath := "testdata/"
+
+	item := msixItem
+	item.DisplayName = statusNoActionNoError
+	item.Check.Appx.Name = "Bob's Editor"
+
+	actual := uninstallItemWithRunner(item, "", cachePath, runner)
+
+	if strings.Contains(actual, "-eq 'Bob's Editor'") {
+		t.Fatalf("appx name was not escaped: %s", actual)
+	}
+	if !strings.Contains(actual, "-eq 'Bob''s Editor'") {
+		t.Fatalf("expected doubled quote in provisioned package filter: %s", actual)
+	}
+	if !strings.Contains(actual, "Get-AppxPackage -Name 'Bob''s Editor' -AllUsers") {
+		t.Fatalf("expected doubled quote in Get-AppxPackage filter: %s", actual)
+	}
+}
+
 // TestUninstallStatusError verifies that Uninstall returns if status check fails
 func TestUninstallStatusError(t *testing.T) {
 	// Override checkStatus with our fake version

@@ -277,8 +277,8 @@ func checkAppxEvidence(catalogItem catalog.Item, installType string) (actionNeed
 	checkAppxItem := catalogItem.Check.Appx
 	psArgs := subprocess.PowerShellCommandArguments(
 		fmt.Sprintf(
-			"$p = Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq '%s' }; if ($p) { $p.Version } else { '' }",
-			checkAppxItem.Name,
+			"$p = Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq %s }; if ($p) { $p.Version } else { '' }",
+			subprocess.PowerShellSingleQuote(checkAppxItem.Name),
 		),
 	)
 

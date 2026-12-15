@@ -41,3 +41,5 @@ gorilla admin cleanup --apply
 ```
 
 The repository path defaults to the current working directory. Downloadable macOS and Linux admin binaries are available with each release; they support repository administration only, not the Windows client/service runtime. See [Repository administration](docs/repo-admin-tools.md).
+
+Use [Gorilla Recipes](https://github.com/1dustindavis/gorilla-recipes) with AutoPkg to download and verify Windows installers, import them into your repository, and build catalogs.

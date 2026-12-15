@@ -81,7 +81,9 @@ If `--repo` is omitted, Gorilla uses the current working directory. `--keep` def
 
 Cleanup checks every manifest under `manifests/`, then follows package dependencies. An item is active if any manifest or active dependency references it. Gorilla keeps the newest `--keep` versions of each active item and marks older versions as superseded. Items that are not referenced are abandoned, regardless of `--keep`.
 
-Cleanup tracks repository files referenced by `icon`, `installer.location`, and `uninstaller.location`. Inline PowerShell fields such as `check.script`, `preinstall_script`, and `postinstall_script` are script contents, not file paths. A shared file is kept as long as any surviving package-info record still uses it. Missing referenced files are reported but are not deleted.
+Upgrade every copy of Gorilla that builds or cleans up the repository before using [additional files or script files](catalogs.md#additional-files). Older builds can drop those keys from generated catalogs. Older cleanup commands can delete the files.
+
+Cleanup tracks icons, installers, uninstallers, their `additional_files`, and files referenced by `check.script_file`, `preinstall_script_file` and `postinstall_script_file`. Inline PowerShell fields such as `check.script`, `preinstall_script`, and `postinstall_script` are script contents, not file paths. A shared file is kept as long as any surviving package-info record still uses it. Missing referenced files are reported but are not deleted.
 
 With `--apply`, Gorilla removes superseded and abandoned package-info files, removes abandoned files under `packages/` and `icons/`, rebuilds the catalogs, and removes directories that became empty. The `packages/`, `icons/`, and `packages-info/` roots are never removed, and directories containing files such as `.gitkeep` stay in place.
 

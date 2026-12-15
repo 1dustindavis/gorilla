@@ -49,7 +49,7 @@ func TestPersistentManagedRunPublishesFromReturnedPreparedContext(t *testing.T) 
 		return nil, nil
 	}
 	managedCompleted := false
-	statusObserve = func(catalog.Item, string, string) (status.Observation, error) {
+	statusObserve = func(catalog.Item, string, string, string) (status.Observation, error) {
 		if !managedCompleted {
 			t.Fatal("snapshot observation ran before managed execution completed")
 		}
@@ -141,7 +141,7 @@ func TestTargetedInstallUsesExecutionPreparedWithoutPostExecutionRepositoryFetch
 		t.Fatal("targeted Install re-fetched catalogs")
 		return nil, nil
 	}
-	statusObserve = func(catalog.Item, string, string) (status.Observation, error) {
+	statusObserve = func(catalog.Item, string, string, string) (status.Observation, error) {
 		if !executed {
 			t.Fatal("post-operation observation occurred before execution")
 		}

@@ -27,7 +27,7 @@ func stubOptionalCatalog(t *testing.T, manifests []manifest.Item, catalogs map[i
 		return manifests, []string{"extra"}, nil
 	}
 	catalogGet = func(config.Configuration) (map[int]map[string]catalog.Item, error) { return catalogs, nil }
-	statusObserve = func(item catalog.Item, _, _ string) (status.Observation, error) {
+	statusObserve = func(item catalog.Item, _, _, _ string) (status.Observation, error) {
 		observation, ok := observations[item.DisplayName]
 		if !ok {
 			return status.Observation{}, errors.New("missing test observation")
@@ -122,6 +122,16 @@ func TestOptionalScriptRequirementAllowsActionsWithoutClaimingPresence(t *testin
 				t.Fatalf("unexpected script actions: %+v", item.Actions)
 			}
 		})
+	}
+}
+
+func TestExternalScriptRequirement(t *testing.T) {
+	item := catalog.Item{Check: catalog.InstallCheck{ScriptFile: &catalog.FileRef{Location: "packages/check.ps1"}}}
+	if got := installRequirement(item, status.Observation{State: status.Unknown, ActionNeeded: true}, nil); got != appcatalog.RequirementNotSatisfied {
+		t.Fatalf("script did not allow installation: %v", got)
+	}
+	if got := installRequirement(item, status.Observation{State: status.DetectionFailed}, nil); got != appcatalog.RequirementUnknown {
+		t.Fatalf("failed script authorized an action: %v", got)
 	}
 }
 

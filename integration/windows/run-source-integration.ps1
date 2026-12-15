@@ -21,6 +21,7 @@ function Test-PrebuiltFixtureBundle {
         "fixture\repo\manifests\integration-update.yaml",
         "fixture\repo\manifests\integration-uninstall.yaml",
         "fixture\repo\packages\exe\marker-installer.exe",
+        "fixture\repo\packages\exe\version.txt",
         "fixture\repo\packages\exe\marker-uninstaller.exe",
         "fixture\repo\packages\scripts\marker-install-v1.ps1",
         "fixture\repo\packages\scripts\marker-install-v2.ps1",
@@ -29,6 +30,7 @@ function Test-PrebuiltFixtureBundle {
         "fixture\repo\packages\nupkg\gorilla-it-nupkg.2.0.0.nupkg",
         "fixture\repo\packages\msi\gorilla-it-msi-1.0.0.msi",
         "fixture\repo\packages\msi\gorilla-it-msi-2.0.0.msi",
+        "fixture\repo\packages\msi\update.cab",
         "fixture\repo\packages\msix\gorilla-it-msix-1.0.0.msix",
         "fixture\repo\packages\msix\gorilla-it-msix-2.0.0.msix",
         "fixture\repo\packages\msix\gorilla-it-msix-nouninstaller-1.0.0.msix"

@@ -23,7 +23,7 @@ const maxConcurrentIconResolutions = 4
 
 var (
 	catalogGet    = catalog.Get
-	statusObserve = status.Observe
+	statusObserve = status.ObserveWithPackages
 	iconResolve   = catalogasset.ResolveIcon
 )
 
@@ -170,7 +170,7 @@ func getOptionalItemDetailsFromPrepared(input optionalCatalogProjectionInput) ([
 			continue
 		}
 
-		observed, observeErr := statusObserve(resolved.item, "install", cfg.CachePath)
+		observed, observeErr := statusObserve(resolved.item, "install", cfg.CachePath, cfg.URLPackages)
 		state := appcatalog.ObservedState(observed.State)
 		detailCode := observed.DetailCode
 		if observeErr != nil {
@@ -382,7 +382,7 @@ func installRequirement(item catalog.Item, observed status.Observation, observeE
 	}
 	// Check selection remains script, file, registry, then AppX. A script result
 	// can establish requirement satisfaction even though it cannot prove presence.
-	if item.Check.Script != "" {
+	if item.Check.HasScript() {
 		if observed.ActionNeeded {
 			return appcatalog.RequirementNotSatisfied
 		}

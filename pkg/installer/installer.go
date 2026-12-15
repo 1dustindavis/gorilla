@@ -25,7 +25,7 @@ var (
 
 	// These abstractions allows us to override when testing
 	execCommand       = exec.Command
-	statusCheckStatus = status.CheckStatus
+	statusCheckStatus = status.CheckStatusWithPackages
 	runCommand        = runCMD
 )
 
@@ -72,7 +72,12 @@ func resultErrorCode(err error, fallback string) string {
 
 // runCMD executes a command and logs bounded output as it arrives.
 func runCMD(command string, arguments []string) (subprocess.Result, error) {
+	return runCMDInDir(command, arguments, "")
+}
+
+func runCMDInDir(command string, arguments []string, dir string) (subprocess.Result, error) {
 	cmd := execCommand(command, arguments...)
+	cmd.Dir = dir
 	gorillalog.Debug("command:", command, arguments)
 	gorillalog.Debug("Command Output:")
 	gorillalog.Debug("--------------------")
@@ -220,6 +225,10 @@ func installItemResultWithRunner(item catalog.Item, itemURL, cachePath string, r
 		return msg, executionError{code: "download_failed", message: msg}
 	}
 
+	return runInstall(item, absFile, runner)
+}
+
+func runInstall(item catalog.Item, absFile string, runner commandRunner) (string, error) {
 	// Determine the install type and command to pass
 	var installCmd string
 	var installArgs []string
@@ -356,6 +365,10 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 		}
 	}
 
+	return runUninstall(item, target, runner)
+}
+
+func runUninstall(item catalog.Item, target string, runner commandRunner) (string, error) {
 	// Determine the uninstall type and build the command
 	var uninstallCmd string
 	var uninstallArgs []string
@@ -425,66 +438,83 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 	return result.Stdout, errOut
 }
 
-func preinstallScript(catalogItem catalog.Item, cachePath string) (actionNeeded bool, checkErr error) {
-	if err := os.MkdirAll(cachePath, 0755); err != nil {
-		return false, err
+// Prepare the whole action before a pre-install script can change the machine.
+func prepareFiles(action catalog.InstallerItem, base, cachePath string, hooks ...*catalog.FileRef) (string, error) {
+	primary := catalog.FileRef{Location: action.Location, Hash: action.Hash}
+	file, err := primary.Cache(base, cachePath)
+	if err != nil {
+		return "", err
 	}
-
-	// Write InstallCheckScript to disk as a Powershell file
-	tmpScript := filepath.Join(cachePath, "tmpPostScript.ps1")
-	if err := os.WriteFile(tmpScript, []byte(catalogItem.PreScript), 0755); err != nil {
-		return false, err
+	for _, extra := range action.AdditionalFiles {
+		if _, err := extra.Cache(base, cachePath); err != nil {
+			return "", err
+		}
 	}
-
-	// Build the command to execute the script
-	psArgs := subprocess.PowerShellFileArguments(tmpScript)
-
-	// Execute the script
-	cmd := execCommand(commandPs1, psArgs...)
-	result, err := subprocess.Run(cmd)
-	cmdSuccess := cmd.ProcessState != nil && cmd.ProcessState.Success()
-
-	// Delete the temporary script
-	if err := os.Remove(tmpScript); err != nil && !os.IsNotExist(err) {
-		gorillalog.Warn("Unable to remove temporary preinstall script:", tmpScript, err)
+	for _, hook := range hooks {
+		if hook != nil {
+			if _, err := hook.Cache(base, cachePath); err != nil {
+				return "", err
+			}
+		}
 	}
-
-	// Log results
-	gorillalog.Debug("Command Error:", err)
-	logCommandResult(result)
-
-	return cmdSuccess, err
+	return filepath.Abs(file)
 }
 
-func postinstallScript(catalogItem catalog.Item, cachePath string) (actionNeeded bool, checkErr error) {
-	if err := os.MkdirAll(cachePath, 0755); err != nil {
-		return false, err
+// A pre-install script can change files that were verified during preparation.
+func verifyPreparedFiles(action catalog.InstallerItem, cachePath string) error {
+	primary := catalog.FileRef{Location: action.Location, Hash: action.Hash}
+	for _, file := range append([]catalog.FileRef{primary}, action.AdditionalFiles...) {
+		if !download.Verify(filepath.Join(cachePath, file.Location), file.Hash) {
+			return fmt.Errorf("unable to verify %s after pre-install script", file.Location)
+		}
 	}
+	return nil
+}
 
-	// Write InstallCheckScript to disk as a Powershell file
-	tmpScript := filepath.Join(cachePath, "tmpPostScript.ps1")
-	if err := os.WriteFile(tmpScript, []byte(catalogItem.PostScript), 0755); err != nil {
-		return false, err
+func actionRunner(action catalog.InstallerItem, primary string) commandRunner {
+	if len(action.AdditionalFiles) == 0 {
+		return runCommand
 	}
+	return func(command string, args []string) (subprocess.Result, error) {
+		return runCMDInDir(command, args, filepath.Dir(primary))
+	}
+}
 
-	// Build the command to execute the script
-	psArgs := subprocess.PowerShellFileArguments(tmpScript)
+func preinstallScript(item catalog.Item, cachePath string) (bool, error) {
+	return runInstallScript(item.PreScript, item.PreScriptFile, cachePath)
+}
 
-	// Execute the script
-	cmd := execCommand(commandPs1, psArgs...)
+func postinstallScript(item catalog.Item, cachePath string) (bool, error) {
+	return runInstallScript(item.PostScript, item.PostScriptFile, cachePath)
+}
+
+func runInstallScript(script string, file *catalog.FileRef, cachePath string) (bool, error) {
+	var scriptPath string
+	if file != nil {
+		scriptPath = filepath.Join(cachePath, filepath.FromSlash(file.Location))
+		// An installer may have changed a previously downloaded post script.
+		if !download.Verify(scriptPath, file.Hash) {
+			return false, fmt.Errorf("unable to verify %s", file.Location)
+		}
+	} else {
+		if err := os.MkdirAll(cachePath, 0755); err != nil {
+			return false, err
+		}
+		scriptPath = filepath.Join(cachePath, "tmpPostScript.ps1")
+		if err := os.WriteFile(scriptPath, []byte(script), 0755); err != nil {
+			return false, err
+		}
+		defer func() {
+			if err := os.Remove(scriptPath); err != nil && !os.IsNotExist(err) {
+				gorillalog.Warn("Unable to remove temporary script:", scriptPath, err)
+			}
+		}()
+	}
+	cmd := execCommand(commandPs1, subprocess.PowerShellFileArguments(scriptPath)...)
 	result, err := subprocess.Run(cmd)
-	cmdSuccess := cmd.ProcessState != nil && cmd.ProcessState.Success()
-
-	// Delete the temporary script
-	if err := os.Remove(tmpScript); err != nil && !os.IsNotExist(err) {
-		gorillalog.Warn("Unable to remove temporary postinstall script:", tmpScript, err)
-	}
-
-	// Log results
 	gorillalog.Debug("Command Error:", err)
 	logCommandResult(result)
-
-	return cmdSuccess, err
+	return cmd.ProcessState != nil && cmd.ProcessState.Success(), err
 }
 
 var (
@@ -504,8 +534,14 @@ func Install(item catalog.Item, installerType, urlPackages, cachePath string, ch
 // wrapper for existing CLI callers.
 func InstallResult(item catalog.Item, installerType, urlPackages, cachePath string, checkOnly bool) Result {
 	result := Result{ItemName: item.DisplayName, Action: installerType}
+	// Reject mixed removal methods before checking status or preparing files.
+	if installerType == "uninstall" {
+		if err := item.ValidateMSICodes(); err != nil {
+			return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "invalid_uninstall_definition", Message: err.Error()}
+		}
+	}
 	// Check the status and determine if any action is needed for this item
-	actionNeeded, err := statusCheckStatus(item, installerType, cachePath)
+	actionNeeded, err := statusCheckStatus(item, installerType, cachePath, urlPackages)
 	if err != nil {
 		msg := fmt.Sprint("Unable to check status: ", err)
 		gorillalog.Warn(msg)
@@ -527,10 +563,15 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 		} else {
 			// Installation and scripts may change registry evidence, even when they fail.
 			defer status.ResetRegistryCache()
-			// Compile the item's URL
-			itemURL := urlPackages + item.Installer.Location
+			var primary string
+			if len(item.Installer.AdditionalFiles) > 0 || item.PreScriptFile != nil || item.PostScriptFile != nil {
+				primary, err = prepareFiles(item.Installer, urlPackages, cachePath, item.PreScriptFile, item.PostScriptFile)
+				if err != nil {
+					return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "download_failed", Message: err.Error()}
+				}
+			}
 			// Run PreInstall_Script if needed
-			if item.PreScript != "" {
+			if item.PreScript != "" || item.PreScriptFile != nil {
 				gorillalog.Info("Running Pre-Install script for", item.DisplayName)
 				preScriptSuccess, err := preinstallScript(item, cachePath)
 				if !preScriptSuccess {
@@ -541,17 +582,26 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 					gorillalog.Warn(msg)
 					return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "preinstall_script_failed", Message: msg}
 				}
+				if primary != "" {
+					if err := verifyPreparedFiles(item.Installer, cachePath); err != nil {
+						return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "download_failed", Message: err.Error()}
+					}
+				}
 			}
 
 			// Run the installer
-			_, err := installItemFunc(item, itemURL, cachePath)
+			if primary != "" {
+				_, err = runInstall(item, primary, actionRunner(item.Installer, primary))
+			} else {
+				_, err = installItemFunc(item, urlPackages+item.Installer.Location, cachePath)
+			}
 			if err != nil {
 				gorillalog.Warn("Installation error:", err)
 				return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: resultErrorCode(err, "installer_failed"), Message: fmt.Sprintf("Installation error: %v", err)}
 			}
 
 			// Run PostInstall_Script if needed
-			if item.PostScript != "" {
+			if item.PostScript != "" || item.PostScriptFile != nil {
 				gorillalog.Info("Running Post-Install script for", item.DisplayName)
 				postScriptSuccess, err := postinstallScript(item, cachePath)
 				if !postScriptSuccess {
@@ -572,10 +622,15 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 		} else {
 			// Uninstallers may change registry evidence before returning an error.
 			defer status.ResetRegistryCache()
-			// Compile the item's URL
-			itemURL := urlPackages + item.Uninstaller.Location
-			// Run the installer
-			_, err := uninstallItemFunc(item, itemURL, cachePath)
+			if len(item.Uninstaller.AdditionalFiles) > 0 {
+				primary, prepErr := prepareFiles(item.Uninstaller, urlPackages, cachePath)
+				if prepErr != nil {
+					return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "download_failed", Message: prepErr.Error()}
+				}
+				_, err = runUninstall(item, primary, actionRunner(item.Uninstaller, primary))
+			} else {
+				_, err = uninstallItemFunc(item, urlPackages+item.Uninstaller.Location, cachePath)
+			}
 			if err != nil {
 				gorillalog.Warn("Uninstallation error:", err)
 				return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: resultErrorCode(err, "uninstaller_failed"), Message: fmt.Sprintf("Uninstallation error: %v", err)}

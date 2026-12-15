@@ -372,3 +372,56 @@ func TestPlanCleanupDoesNotModifyRepositoryFiles(t *testing.T) {
 		t.Fatalf("PlanCleanup modified repository contents")
 	}
 }
+
+func TestBuildAndCleanupInstallerFiles(t *testing.T) {
+	repo := t.TempDir()
+	writeRepositoryManifest(t, repo, "site.yaml", "managed_installs: [App]\n")
+	hash := strings.Repeat("a", 64)
+	for _, version := range []string{"1", "2", "3"} {
+		writePackageInfo(t, repo, version+".yaml", fmt.Sprintf(`
+item_name: App
+catalog: alpha
+version: "%[1]s"
+check:
+  script_file: {location: packages/check.ps1, hash: %[2]s}
+preinstall_script_file: {location: packages/pre.ps1, hash: %[2]s}
+postinstall_script_file: {location: packages/post.ps1, hash: %[2]s}
+installer:
+  type: msi
+  location: packages/setup.msi
+  hash: %[2]s
+  additional_files: [{location: packages/site%[1]s.mst, hash: %[2]s}]
+uninstaller:
+  type: exe
+  location: packages/remove.exe
+  hash: %[2]s
+  additional_files: [{location: packages/remove.xml, hash: %[2]s}]
+`, version, hash))
+		writeRepositoryAsset(t, repo, "packages/site"+version+".mst", "transform")
+	}
+	for _, file := range []string{"setup.msi", "remove.exe", "remove.xml", "check.ps1", "pre.ps1"} {
+		writeRepositoryAsset(t, repo, "packages/"+file, "data")
+	}
+	plan, err := PlanCleanup(repo, CleanupOptions{Keep: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(plan.AbandonedFiles, []string{"packages/site1.mst"}) || len(plan.MissingAssets) != 1 || plan.MissingAssets[0].Path != "packages/post.ps1" || len(plan.MissingAssets[0].ReferencedBy) != 2 {
+		t.Fatalf("unexpected cleanup plan: %+v", plan)
+	}
+	if _, err := ApplyCleanup(plan); err != nil {
+		t.Fatal(err)
+	}
+	item := readCatalog(t, repo, "alpha")["App"]
+	if item.Check.ScriptFile.Location != "packages/check.ps1" || item.PreScriptFile.Hash != hash || item.PostScriptFile.Location != "packages/post.ps1" || item.Installer.AdditionalFiles[0].Location != "packages/site3.mst" || item.Uninstaller.AdditionalFiles[0].Location != "packages/remove.xml" {
+		t.Fatal(item)
+	}
+	writeRepositoryAsset(t, repo, "packages/POST.ps1", "data")
+	if _, err := PlanCleanup(repo, CleanupOptions{}); err == nil {
+		t.Fatal("case mismatch must not produce a deletion candidate")
+	}
+	writePackageInfo(t, repo, "invalid.yaml", "item_name: App\ncatalog: alpha\nversion: 1\ncheck:\n  script_file: {location: packages/bad.ps1}\n")
+	if _, err := BuildCatalogs(repo); err == nil || !strings.Contains(err.Error(), "invalid.yaml") {
+		t.Fatalf("invalid retained script: %v", err)
+	}
+}

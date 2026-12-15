@@ -20,7 +20,7 @@ func TestInstallResultPreservesScriptFailureDetail(t *testing.T) {
 		status.RegistryItems = previousItems
 	})
 
-	statusCheckStatus = func(catalog.Item, string, string) (bool, error) { return true, nil }
+	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
 	installCalls := 0
 	installItemFunc = func(catalog.Item, string, string) (string, error) {
 		installCalls++

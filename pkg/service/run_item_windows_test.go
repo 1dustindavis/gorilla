@@ -150,12 +150,12 @@ func TestExecuteManagedItemOperationSerializesVerificationWithExecution(t *testi
 	)
 
 	observed := statusObserve
-	statusObserve = func(item catalog.Item, installType, cachePath string) (status.Observation, error) {
+	statusObserve = func(item catalog.Item, installType, cachePath, urlPackages string) (status.Observation, error) {
 		if sr.execMutex.TryLock() {
 			sr.execMutex.Unlock()
 			t.Fatal("postcondition observation occurred outside execMutex")
 		}
-		return observed(item, installType, cachePath)
+		return observed(item, installType, cachePath, urlPackages)
 	}
 	defer func() { statusObserve = observed }()
 

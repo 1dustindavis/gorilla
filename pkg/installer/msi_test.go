@@ -62,6 +62,8 @@ func TestInvalidMSIUninstaller(t *testing.T) {
 		{Type: "msi", ProductCode: code, Hash: "abc"},
 		{Type: "msi", ProductCode: code, Arguments: []string{"/qn"}},
 		{Type: "msi", ProductCode: code, PackageID: "app"},
+		{Type: "msi", ProductCode: code, AdditionalFiles: []catalog.FileRef{fixtureFile("settings.xml", "config")}},
+		{Type: "msi", UpgradeCode: code, AdditionalFiles: []catalog.FileRef{fixtureFile("settings.xml", "config")}},
 	} {
 		item := catalog.Item{Uninstaller: u}
 		if item.CanUninstall() {

@@ -95,6 +95,10 @@ func loadPackageInfo(repoPath string) ([]packageInfoRecord, error) {
 			return nil, fmt.Errorf("%s: unsupported version %q", displayPath, parsed.Item.Version)
 		}
 
+		if err := parsed.Item.ValidateFiles(); err != nil {
+			return nil, fmt.Errorf("%s: %w", displayPath, err)
+		}
+
 		identity := packageInfoIdentity{
 			Catalog:  parsed.Catalog,
 			ItemName: parsed.ItemName,

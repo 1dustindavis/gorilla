@@ -108,3 +108,22 @@ Slack:
     type: msix
   version: 4.49.81.0
 
+ExampleApp:
+  display_name: Example App
+  version: 1.2.3
+  check:
+    script_file:
+      location: packages/example/1.2.3/check.ps1
+      hash: 20f65c28671b40937c5bf23acc7c6f37e5a5ec0622e347b57685725df5ba9e50
+  installer:
+    type: msi
+    location: packages/example/1.2.3/setup.msi
+    hash: 9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c
+    arguments:
+      - TRANSFORMS=site.mst
+    additional_files:
+      - location: packages/example/1.2.3/site.mst
+        hash: aa214ea38326805d95661c3ad1643cc07f88e2bae0438ac0448a66d93335ca6e
+  postinstall_script_file:
+    location: packages/shared/configure.ps1
+    hash: 21a0270b7f66a1e4c25933f13a1e5a1bbb4757578072930c8189131f9c6aaae1

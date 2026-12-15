@@ -332,3 +332,14 @@ func fakeOsRemove(name string) error {
 	actualRemovedFiles = append(actualRemovedFiles, name)
 	return nil
 }
+
+func TestResolveMSIUninstallerWithoutLocation(t *testing.T) {
+	const code = "{4BB76213-C480-4B66-BB00-5D66FC791F09}"
+	for _, u := range []catalog.InstallerItem{{Type: "msi", ProductCode: code}, {Type: "msi", UpgradeCode: code}} {
+		catalogs := map[int]map[string]catalog.Item{0: {"App": {Uninstaller: u}}}
+		item, _, ok := ResolveItem("App", catalogs)
+		if !ok || !actionableFor(item, "uninstall") || actionableFor(item, "install") {
+			t.Fatalf("unexpected actions for %#v", u)
+		}
+	}
+}

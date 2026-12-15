@@ -1,8 +1,10 @@
 package catalog
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
@@ -28,11 +30,50 @@ type Item struct {
 
 // InstallerItem holds information about how to install a catalog item
 type InstallerItem struct {
-	Type      string   `yaml:"type"`
-	Location  string   `yaml:"location"`
-	Hash      string   `yaml:"hash"`
-	PackageID string   `yaml:"package_id"`
-	Arguments []string `yaml:"arguments"`
+	Type        string   `yaml:"type"`
+	Location    string   `yaml:"location"`
+	Hash        string   `yaml:"hash"`
+	ProductCode string   `yaml:"product_code,omitempty"`
+	UpgradeCode string   `yaml:"upgrade_code,omitempty"`
+	PackageID   string   `yaml:"package_id"`
+	Arguments   []string `yaml:"arguments"`
+}
+
+var msiCode = regexp.MustCompile(`(?i)^\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}$`)
+
+// HasMSICode reports whether removal uses a Windows Installer identifier.
+func (u InstallerItem) HasMSICode() bool {
+	return u.ProductCode != "" || u.UpgradeCode != ""
+}
+
+// ValidateMSICodes keeps code-based removal separate from file-based removal.
+func (item Item) ValidateMSICodes() error {
+	if item.Installer.HasMSICode() {
+		return errors.New("product_code and upgrade_code are only supported under uninstaller")
+	}
+	u := item.Uninstaller
+	if !u.HasMSICode() {
+		return nil
+	}
+	if u.Type != "msi" || (u.ProductCode != "" && u.UpgradeCode != "") {
+		return errors.New("specify only one of product_code or upgrade_code with uninstaller.type msi")
+	}
+	if u.Location != "" || u.Hash != "" || u.PackageID != "" || len(u.Arguments) > 0 {
+		return errors.New("MSI code removal cannot specify location, hash, package_id or arguments")
+	}
+	if !msiCode.MatchString(cmp.Or(u.ProductCode, u.UpgradeCode)) {
+		return errors.New("MSI product_code or upgrade_code must be a GUID enclosed in braces")
+	}
+	return nil
+}
+
+// CanUninstall reports whether this item defines a usable removal method.
+func (item Item) CanUninstall() bool {
+	u := item.Uninstaller
+	if u.HasMSICode() || item.Installer.HasMSICode() {
+		return item.ValidateMSICodes() == nil
+	}
+	return (u.Type != "" && u.Location != "") || u.Type == "msix" || item.Installer.Type == "msix"
 }
 
 // InstallCheck holds information about how to check the status of a catalog item

@@ -14,3 +14,8 @@ installer:
   type: nupkg
 version: 68.0.3440.106
 catalog: testcatalog
+
+# Example for a machine-wide MSI with a shared upgrade code
+# uninstaller:
+#   type: msi
+#   upgrade_code: "{4BB76213-C480-4B66-BB00-5D66FC791F09}"

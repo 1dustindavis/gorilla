@@ -65,6 +65,8 @@ ChefClient:
     location: packages/chef-client/chef-client-14.3.37-1-x64.msi
     hash: f5ef8c31898592824751ec2252fe317c0f667db25ac40452710c8ccf35a1b28d
     type: msi
+  # For removal without the MSI, replace location and hash below with
+  # product_code: "{12345678-1234-1234-1234-123456789ABC}"
   uninstaller:
     location: packages/chef-client/chef-client-14.3.37-1-x64.msi
     hash: f5ef8c31898592824751ec2252fe317c0f667db25ac40452710c8ccf35a1b28d

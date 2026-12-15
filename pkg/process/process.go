@@ -35,11 +35,7 @@ func ResolveItem(itemName string, catalogsMap map[int]map[string]catalog.Item) (
 	for _, k := range keys {
 		if item, exists := catalogsMap[k][itemName]; exists {
 			validInstallItem := (item.Installer.Type != "" && item.Installer.Location != "")
-			validUninstallItem := (item.Uninstaller.Type != "" && item.Uninstaller.Location != "") ||
-				item.Uninstaller.Type == "msix" ||
-				item.Installer.Type == "msix"
-
-			if validInstallItem || validUninstallItem {
+			if validInstallItem || item.CanUninstall() {
 				return item, k, true
 			}
 
@@ -232,8 +228,7 @@ func actionableFor(item catalog.Item, action string) bool {
 	case "install", "update":
 		return item.Installer.Type != "" && item.Installer.Location != ""
 	case "uninstall":
-		return (item.Uninstaller.Type != "" && item.Uninstaller.Location != "") ||
-			item.Uninstaller.Type == "msix" || item.Installer.Type == "msix"
+		return item.CanUninstall()
 	default:
 		return false
 	}

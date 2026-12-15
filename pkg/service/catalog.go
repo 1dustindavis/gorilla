@@ -186,8 +186,7 @@ func getOptionalItemDetailsFromPrepared(input optionalCatalogProjectionInput) ([
 		}
 		canInstall := resolved.item.Installer.Type != "" && resolved.item.Installer.Location != "" &&
 			dependenciesFeasible(name, catalogs, requiredUninstalls)
-		canRemove := (resolved.item.Uninstaller.Type != "" && resolved.item.Uninstaller.Location != "") ||
-			resolved.item.Uninstaller.Type == "msix" || resolved.item.Installer.Type == "msix"
+		canRemove := resolved.item.CanUninstall()
 		targetVersion := resolved.item.Version
 		var target *string
 		if targetVersion != "" {

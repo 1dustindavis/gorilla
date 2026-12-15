@@ -313,6 +313,10 @@ func uninstallItemResult(item catalog.Item, itemURL, cachePath string) (string, 
 
 func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string, runner commandRunner) (string, error) {
 
+	if err := item.ValidateMSICodes(); err != nil {
+		return err.Error(), executionError{code: "invalid_uninstall_definition", message: err.Error()}
+	}
+
 	// msix uninstall only needs the package name, no file download required
 	if item.Uninstaller.Type == "msix" || (item.Uninstaller.Type == "" && item.Installer.Type == "msix") {
 		gorillalog.Info("Uninstalling msix for", item.DisplayName)
@@ -336,17 +340,20 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 		return result.Stdout, errOut
 	}
 
-	// Determine the paths needed for download and uinstall
-	relPath, fileName := path.Split(item.Uninstaller.Location)
-	absPath := filepath.Join(cachePath, relPath)
-	absFile := filepath.Join(absPath, fileName)
-
-	// Download the item if it is needed
-	valid := download.IfNeeded(absFile, itemURL, item.Uninstaller.Hash)
-	if !valid {
-		msg := fmt.Sprint("Unable to download valid file: ", itemURL)
-		gorillalog.Warn(msg)
-		return msg, executionError{code: "download_failed", message: msg}
+	var target string
+	if item.Uninstaller.HasMSICode() {
+		product, err := resolveMSIProduct(item.Uninstaller, relatedMSIProducts, machineMSIInstalled)
+		if err != nil {
+			return err.Error(), executionError{code: "msi_lookup_failed", message: err.Error()}
+		}
+		target = product
+	} else {
+		target = filepath.Join(cachePath, item.Uninstaller.Location)
+		if !download.IfNeeded(target, itemURL, item.Uninstaller.Hash) {
+			msg := fmt.Sprint("Unable to download valid file: ", itemURL)
+			gorillalog.Warn(msg)
+			return msg, executionError{code: "download_failed", message: msg}
+		}
 	}
 
 	// Determine the uninstall type and build the command
@@ -356,7 +363,7 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 	if item.Uninstaller.Type == "nupkg" {
 		// choco wants the "id" and parent dir when we uninstall, so we need to determine both
 		gorillalog.Info("Determining nupkg id for", item.DisplayName)
-		nupkgDir := filepath.Dir(absFile)
+		nupkgDir := filepath.Dir(target)
 
 		// Since choco recommends the source is a directory,
 		// we need to pass a version to filter unexpected nupkgs (if we have a version)
@@ -381,23 +388,23 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 			uninstallArgs = []string{"uninstall", nupkgID, "-s", nupkgDir, versionArg, "-f", "-y", "-r"}
 		} else {
 			// If we dont have an id and version, fallback to the method choco doesn't recommend (but works)
-			uninstallArgs = []string{"uninstall", absFile, "-f", "-y", "-r"}
+			uninstallArgs = []string{"uninstall", target, "-f", "-y", "-r"}
 		}
 
 	} else if item.Uninstaller.Type == "msi" {
 		gorillalog.Info("Uninstalling msi for", item.DisplayName)
 		uninstallCmd = commandMsi
-		uninstallArgs = []string{"/x", absFile, "/qn", "/norestart"}
+		uninstallArgs = []string{"/x", target, "/qn", "/norestart"}
 
 	} else if item.Uninstaller.Type == "exe" {
 		gorillalog.Info("Uninstalling exe for", item.DisplayName)
-		uninstallCmd = absFile
+		uninstallCmd = target
 		uninstallArgs = item.Uninstaller.Arguments
 
 	} else if item.Uninstaller.Type == "ps1" {
 		gorillalog.Info("Uninstalling ps1 for", item.DisplayName)
 		uninstallCmd = commandPs1
-		uninstallArgs = subprocess.PowerShellFileArguments(absFile)
+		uninstallArgs = subprocess.PowerShellFileArguments(target)
 
 	} else {
 		msg := fmt.Sprint("Unsupported uninstaller type", item.Uninstaller.Type)

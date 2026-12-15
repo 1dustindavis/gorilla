@@ -24,6 +24,9 @@ func testAppCatalogItem(name string) appcatalog.Item {
 
 func TestPersistentManagedRunPublishesFromReturnedPreparedContext(t *testing.T) {
 	cfg := config.Configuration{AppDataPath: t.TempDir(), Catalogs: []string{"primary"}}
+	if err := addServiceManagedInstalls(cfg, []string{"Example"}); err != nil {
+		t.Fatal(err)
+	}
 	prepared := managedrun.PreparedContext{
 		Config:    cfg,
 		Manifests: []manifest.Item{{OptionalInstalls: []string{"Example"}}},
@@ -131,10 +134,8 @@ func TestTargetedInstallUsesExecutionPreparedWithoutPostExecutionRepositoryFetch
 	})
 	executed := false
 	manifestGet = func(config.Configuration) ([]manifest.Item, []string, error) {
-		if executed {
-			t.Fatal("targeted Install re-fetched manifests after execution")
-		}
-		return []manifest.Item{}, nil, nil
+		t.Fatal("targeted Install fetched manifests outside the prepared execution")
+		return nil, nil, nil
 	}
 	catalogGet = func(config.Configuration) (map[int]map[string]catalog.Item, error) {
 		t.Fatal("targeted Install re-fetched catalogs")

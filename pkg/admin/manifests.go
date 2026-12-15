@@ -7,18 +7,12 @@ import (
 	"sort"
 	"strings"
 
-	"go.yaml.in/yaml/v4"
+	"github.com/1dustindavis/gorilla/pkg/manifest"
 )
 
 type repositoryManifest struct {
-	Path             string   `yaml:"-"`
-	Name             string   `yaml:"name"`
-	Includes         []string `yaml:"included_manifests"`
-	Installs         []string `yaml:"managed_installs"`
-	OptionalInstalls []string `yaml:"optional_installs"`
-	Uninstalls       []string `yaml:"managed_uninstalls"`
-	Updates          []string `yaml:"managed_updates"`
-	Catalogs         []string `yaml:"catalogs"`
+	Path string `yaml:"-"`
+	manifest.Item
 }
 
 func loadRepositoryManifests(repoPath string) ([]repositoryManifest, error) {
@@ -58,12 +52,11 @@ func loadRepositoryManifests(repoPath string) ([]repositoryManifest, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read repository manifest %s: %w", displayRepositoryPath(repoPath, path), err)
 		}
-		var parsed repositoryManifest
-		if err := yaml.Unmarshal(contents, &parsed); err != nil {
+		item, err := manifest.AllBranches(displayRepositoryPath(repoPath, path), contents)
+		if err != nil {
 			return nil, fmt.Errorf("parse repository manifest %s: %w", displayRepositoryPath(repoPath, path), err)
 		}
-		parsed.Path = displayRepositoryPath(repoPath, path)
-		manifests = append(manifests, parsed)
+		manifests = append(manifests, repositoryManifest{displayRepositoryPath(repoPath, path), item})
 	}
 	return manifests, nil
 }
@@ -101,4 +94,41 @@ func displayRepositoryPath(repoPath, path string) string {
 		return path
 	}
 	return filepath.ToSlash(filepath.Clean(relative))
+}
+
+// Validate checks every manifest, even ones that no current machine includes.
+func Validate(repo string) error {
+	docs, err := loadRepositoryManifests(repo)
+	if err != nil {
+		return err
+	}
+	paths := map[string]bool{}
+	for _, doc := range docs {
+		paths[doc.Path] = true
+	}
+	for _, doc := range docs {
+		for _, name := range doc.Includes {
+			if !paths["manifests/"+name+".yaml"] {
+				return fmt.Errorf("%s: missing included manifest %q", doc.Path, name)
+			}
+		}
+	}
+	roots := repositoryManifestRoots(docs)
+	if len(roots) == 0 {
+		return nil
+	}
+	records, err := loadPackageInfo(repo)
+	if err != nil {
+		return err
+	}
+	known := map[string]bool{}
+	for _, record := range records {
+		known[record.ItemName] = true
+	}
+	for _, name := range roots {
+		if !known[name] {
+			return fmt.Errorf("missing package-info for %q", name)
+		}
+	}
+	return nil
 }

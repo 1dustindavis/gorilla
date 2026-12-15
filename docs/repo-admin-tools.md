@@ -2,6 +2,10 @@
 
 Use `gorilla admin` commands to manage a Gorilla repository. These commands do not use Gorilla’s client config file.
 
+## Validate manifests
+
+Run `gorilla admin validate --repo PATH` from any supported administration platform. The default path is the current directory. Validation compiles every conditional expression and checks included manifest paths and assignment names against repository package info. It stops at the first error. Dynamic custom values need endpoint testing with CheckOnly. Cleanup considers all branches regardless of the administrator's machine.
+
 ## Build catalogs
 
 From the repository root:
@@ -56,6 +60,8 @@ Package-info can still use the normal catalog fields, including display name, de
 See [the package-info example](../examples/example_package-info.yaml).
 
 ## Repository cleanup
+
+For repositories that use conditional assignments, run cleanup with Gorilla 2.32.0 or later. Older versions can delete packages referenced only in conditional blocks.
 
 Preview repository cleanup with:
 

@@ -5,16 +5,18 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
+	"github.com/1dustindavis/gorilla/pkg/facts"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
-	"go.yaml.in/yaml/v4"
 )
 
 // Item represents a single object from the manifest
 type Item struct {
+	serviceSelection bool
 	Name             string   `yaml:"name"`
 	Includes         []string `yaml:"included_manifests"`
 	Installs         []string `yaml:"managed_installs"`
@@ -32,6 +34,10 @@ var downloadGet = download.Get
 // 2) Aditional catalogs that need to be added to the config
 // 3) Any retrieval or parse error encountered while loading manifests
 func Get(cfg config.Configuration) (manifests []Item, newCatalogs []string, err error) {
+	return get(cfg, &resolver{collect: func() (facts.Snapshot, error) { return facts.Collect(cfg.AppDataPath) }})
+}
+
+func get(cfg config.Configuration, r *resolver) (manifests []Item, newCatalogs []string, err error) {
 	// Remote identity comes from the requested logical name. The optional YAML
 	// name is descriptive and must not cause a different document to be dropped.
 	manifestsList := []string{cfg.Manifest}
@@ -61,7 +67,7 @@ func Get(cfg config.Configuration) (manifests []Item, newCatalogs []string, err 
 			return nil, nil, err
 		}
 
-		newManifest, err := parseManifest(manifestURL, yamlFile)
+		newManifest, err := r.parse(currentManifest, yamlFile, false)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -81,6 +87,10 @@ func Get(cfg config.Configuration) (manifests []Item, newCatalogs []string, err 
 
 	// Add the local manifest after processing all other manifests
 	seenLocalManifests := make(map[string]struct{}, len(cfg.LocalManifests))
+	selectionPath, err := localManifestIdentity(filepath.Join(cfg.AppDataPath, "service-manifest.yaml"))
+	if err != nil {
+		return nil, nil, err
+	}
 	if len(cfg.LocalManifests) > 0 {
 		for _, manifestPath := range cfg.LocalManifests {
 			manifestIdentity, err := localManifestIdentity(manifestPath)
@@ -100,16 +110,43 @@ func Get(cfg config.Configuration) (manifests []Item, newCatalogs []string, err 
 				}
 				return nil, nil, err
 			}
-			localManifest, err = parseManifest(manifestPath, localManifestsYaml)
+			localManifest, err = r.parse(manifestPath, localManifestsYaml, true)
 			if err != nil {
 				return nil, nil, err
 			}
+			localManifest.serviceSelection = manifestIdentity == selectionPath
 			manifests = append(manifests, localManifest)
 			appendCatalogs(localManifest.Catalogs)
 		}
 	}
 
+	// Standalone execution and CheckOnly also consume the service file.
+	// Filter in memory only. The service owns persistence.
+	for i := range manifests {
+		if manifests[i].serviceSelection {
+			manifests[i].Installs = slices.DeleteFunc(manifests[i].Installs, func(name string) bool { return !Eligible(manifests, name, false) })
+		}
+	}
 	return manifests, newCatalogs, nil
+}
+
+// IsServiceSelection identifies the service-owned file by path, never YAML name.
+func (m Item) IsServiceSelection() bool { return m.serviceSelection }
+
+// Eligible checks fresh administrator policy before an App Catalog action.
+func Eligible(items []Item, name string, remove bool) bool {
+	optional := false
+	for _, m := range items {
+		if m.serviceSelection {
+			continue
+		}
+		// A targeted remove includes a transient uninstall of its own.
+		if (!remove && slices.Contains(m.Uninstalls, name)) || (remove && slices.Contains(m.Installs, name)) {
+			return false
+		}
+		optional = optional || slices.Contains(m.OptionalInstalls, name)
+	}
+	return optional
 }
 
 func localManifestIdentity(manifestPath string) (string, error) {
@@ -122,14 +159,4 @@ func localManifestIdentity(manifestPath string) (string, error) {
 		identity = strings.ToLower(identity)
 	}
 	return identity, nil
-}
-
-func parseManifest(manifestURL string, yamlFile []byte) (Item, error) {
-	// Parse the new manifest
-	var newManifest Item
-	err := yaml.Unmarshal(yamlFile, &newManifest)
-	if err != nil {
-		return Item{}, err
-	}
-	return newManifest, nil
 }

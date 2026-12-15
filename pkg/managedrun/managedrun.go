@@ -1,11 +1,15 @@
 package managedrun
 
 import (
+	"errors"
+
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/installer"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 )
+
+var ErrIneligible = errors.New("requested item no longer eligible under current manifest policy")
 
 // PreparedContext is the effective repository state prepared for one managed
 // execution. It is a neutral data contract shared by cmd/gorilla and callers

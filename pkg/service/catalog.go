@@ -133,7 +133,7 @@ func getOptionalItemDetailsFromPrepared(input optionalCatalogProjectionInput) ([
 		}
 	}
 	requiredInstalls, requiredUninstalls := administratorRequirements(cfg, manifests, selection)
-	selection, err = reconcileServiceSelection(cfg, selection, requiredUninstalls)
+	selection, err = reconcileServiceSelection(cfg, selection, requiredUninstalls, manifests)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +264,12 @@ func resolveOptionalIcon(cfg config.Configuration, source string) (iconPath stri
 func administratorRequirements(cfg config.Configuration, manifests []manifest.Item, selection manifest.Item) (map[string]int, map[string]int) {
 	requiredInstalls := map[string]int{}
 	requiredUninstalls := map[string]int{}
+	identifiedSelection := false
 	for _, entry := range manifests {
+		if entry.IsServiceSelection() {
+			identifiedSelection = true
+			continue
+		}
 		for _, name := range entry.Installs {
 			requiredInstalls[name]++
 		}
@@ -282,7 +287,7 @@ func administratorRequirements(cfg config.Configuration, manifests []manifest.It
 			break
 		}
 	}
-	if serviceManifestIncluded {
+	if serviceManifestIncluded && !identifiedSelection {
 		for _, name := range selection.Installs {
 			requiredInstalls[name]--
 		}
@@ -291,6 +296,18 @@ func administratorRequirements(cfg config.Configuration, manifests []manifest.It
 		}
 	}
 	return requiredInstalls, requiredUninstalls
+}
+
+// RequiredDependency uses the same graph as App Catalog admission. Prepared
+// manifests already include eligible service selections as install roots.
+func RequiredDependency(ctx managedrun.PreparedContext, name string) bool {
+	roots := map[string]int{}
+	for _, m := range ctx.Manifests {
+		for _, root := range m.Installs {
+			roots[root]++
+		}
+	}
+	return requiredDependencies(roots, manifest.Item{}, ctx.Catalogs, ctx.Config.Catalogs)[name]
 }
 
 func requiredDependencies(requiredInstalls map[string]int, selection manifest.Item, catalogs map[int]map[string]catalog.Item, catalogNames []string) map[string]bool {

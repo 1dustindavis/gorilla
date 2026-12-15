@@ -1,9 +1,14 @@
 package main
 
 import (
+	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/1dustindavis/gorilla/pkg/facts"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/managedrun"
@@ -11,7 +16,8 @@ import (
 )
 
 var (
-	configGetFunc                                    = config.Get
+	collectFactsFunc                                 = facts.Collect
+	configGetFunc                                    = config.FromFlags
 	managedRunFunc            managedrun.RunFunc     = managedRun
 	serviceManagedRunFunc     managedrun.RunFunc     = managedRunUnlocked
 	serviceManagedItemRunFunc managedrun.ItemRunFunc = managedItemRunUnlocked
@@ -33,6 +39,42 @@ func main() {
 func run(args []string) error {
 	if isAdminCommand(args) {
 		return runAdmin(args[2:], os.Stdout)
+	}
+	if err := flag.CommandLine.Parse(args[1:]); err != nil {
+		return err
+	}
+	if flag.Arg(0) == "facts" {
+		flags := flag.NewFlagSet("gorilla facts", flag.ContinueOnError)
+		path := config.ConfigPath()
+		flags.StringVar(&path, "config", path, "configuration file")
+		flags.StringVar(&path, "c", path, "configuration file")
+		jsonOutput := flags.Bool("json", false, "print facts as JSON")
+		if err := flags.Parse(flag.Args()[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 {
+			return fmt.Errorf("unexpected facts argument %q", flags.Arg(0))
+		}
+		cfg, err := config.Read(path)
+		if err != nil {
+			return err
+		}
+		s, err := collectFactsFunc(cfg.AppDataPath)
+		if err != nil {
+			return err
+		}
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(s)
+		}
+		b, err := yaml.Marshal(s)
+		if err != nil {
+			return err
+		}
+		_, err = os.Stdout.Write(b)
+		return err
+	}
+	if flag.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", flag.Arg(0))
 	}
 	return route(configGetFunc())
 }

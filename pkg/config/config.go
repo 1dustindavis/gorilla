@@ -156,8 +156,6 @@ func init() {
 }
 
 func parseArguments() (string, bool, bool, bool) {
-	// Get the command line args
-	flag.Parse()
 	if helpArg {
 		version.Print()
 		fmt.Print(usage)
@@ -175,24 +173,44 @@ func parseArguments() (string, bool, bool, bool) {
 	return configArg, verboseArg, debugArg, checkOnlyArg
 }
 
-// Get retrieves and parses the config file and returns a Configuration struct and any errors
+// Get parses the process arguments and loads the client configuration.
 func Get() Configuration {
+	flag.Parse()
+	return FromFlags()
+}
+
+// ConfigPath returns the configured path after global flags have been parsed.
+func ConfigPath() string { return configArg }
+
+// Read loads file settings and resolves the shared application data directory.
+func Read(path string) (Configuration, error) {
 	var cfg Configuration
-
-	// Parse any arguments that may have been passed
-	configPath, verbose, debug, checkonly := parseArguments()
-
-	// Read the config file
-	configFile, err := os.ReadFile(configPath)
+	data, err := os.ReadFile(path)
 	if err != nil {
-		fmt.Println("Unable to read configuration file: ", err)
-		osExit(1)
+		return cfg, fmt.Errorf("read configuration: %w", err)
 	}
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return cfg, fmt.Errorf("parse configuration: %w", err)
+	}
+	if cfg.AppDataPath == "" {
+		cfg.AppDataPath = filepath.Join(os.Getenv("ProgramData"), "gorilla")
+	} else {
+		cfg.AppDataPath = filepath.Clean(cfg.AppDataPath)
+	}
+	return cfg, nil
+}
 
-	// Parse the config into a struct
-	err = yaml.Unmarshal(configFile, &cfg)
+// FromFlags loads a managed configuration after command dispatch.
+func FromFlags() Configuration {
+	if flag.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "unexpected argument:", flag.Arg(0))
+		osExit(1)
+		return Configuration{}
+	}
+	configPath, verbose, debug, checkonly := parseArguments()
+	cfg, err := Read(configPath)
 	if err != nil {
-		fmt.Println("Unable to parse yaml configuration: ", err)
+		fmt.Fprintln(os.Stderr, err)
 		osExit(1)
 	}
 
@@ -215,13 +233,6 @@ func Get() Configuration {
 	// If URLPackages wasn't provided, use the repo URL when available.
 	if cfg.URLPackages == "" && cfg.URL != "" {
 		cfg.URLPackages = cfg.URL
-	}
-
-	// If AppDataPath wasn't provided, configure a default
-	if cfg.AppDataPath == "" {
-		cfg.AppDataPath = filepath.Join(os.Getenv("ProgramData"), "gorilla/")
-	} else {
-		cfg.AppDataPath = filepath.Clean(cfg.AppDataPath)
 	}
 
 	// Set the verbosity

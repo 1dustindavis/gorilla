@@ -86,9 +86,6 @@ type serviceManagedRunError struct {
 }
 
 func (e *serviceManagedRunError) Error() string {
-	if e.stage == "reconciliation" {
-		return "reconcile App Catalog install selections: " + e.err.Error()
-	}
 	return e.err.Error()
 }
 
@@ -101,9 +98,6 @@ func (sr *serviceRunner) executeManagedRunCommand(cmd Command) (CommandResponse,
 	persistent := cmd.RunConfig == nil
 	if cmd.RunConfig != nil {
 		runCfg = *cmd.RunConfig
-	}
-	if err := reconcileServiceManagedInstalls(runCfg); err != nil {
-		return CommandResponse{}, &serviceManagedRunError{stage: "reconciliation", err: err}
 	}
 	result, err := sr.managedRun(runCfg)
 	if err != nil {

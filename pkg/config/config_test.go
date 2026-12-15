@@ -1,6 +1,7 @@
 package config
 
 import (
+	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -55,6 +56,7 @@ func TestParseArguments(t *testing.T) {
 	defer func() { os.Args = origArgs }()
 	os.Args = []string{"gorilla.exe", "--verbose", "--debug", "--checkonly", "--config", `.\fake.yaml`}
 
+	flag.Parse()
 	configArg, verboseArg, debugArg, checkonlyArg := parseArguments()
 	if have, want := configArg, expectedConfig; have != want {
 		t.Errorf("have %s, want %s", have, want)
@@ -79,6 +81,7 @@ func Example() {
 	defer func() { os.Args = origArgs }()
 	os.Args = []string{"gorilla.exe", "--help"}
 
+	flag.Parse()
 	_, _, _, _ = parseArguments()
 
 	// Output:

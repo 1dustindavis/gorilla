@@ -9,3 +9,8 @@ optional_installs:
 managed_updates:
   - ChefClient
   - CanonDrivers
+conditional_items:
+  - condition: 'hardware.chassis == "laptop"'
+    managed_installs:
+      - CorporateVPN
+      - BackupClient

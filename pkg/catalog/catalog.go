@@ -81,7 +81,7 @@ func (item Item) CanUninstall() bool {
 
 // InstallCheck holds information about how to check the status of a catalog item
 type InstallCheck struct {
-	File       []FileCheck `yaml:"file"`
+	File       []FileCheck `yaml:"file,omitempty"`
 	Script     string      `yaml:"script"`
 	ScriptFile *FileRef    `yaml:"script_file,omitempty" json:",omitempty"`
 	Registry   RegCheck    `yaml:"registry"`

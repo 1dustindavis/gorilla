@@ -42,6 +42,10 @@ See [the complete example catalog](../examples/example_catalog.yaml).
 
 Gorilla selects the first configured check in this order: `script` or `script_file`, `file`, `registry`, then `appx`.
 
+An empty file list (`file: []`) is equivalent to omitting `file`. Gorilla continues to the next configured check. With no other check, Gorilla takes no action.
+
+Older clients can skip registry and AppX checks when `file: []` is present. Rebuild and publish catalogs with the updated `gorilla admin build` to omit empty lists for those clients. Review affected assignments before rollout, including managed removals that may now run.
+
 ### File
 
 ```yaml

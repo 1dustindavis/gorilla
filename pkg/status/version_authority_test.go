@@ -229,3 +229,56 @@ func TestObservePreservesOrderedMultiFileActionDecision(t *testing.T) {
 		t.Fatalf("uninstall lost legacy first-present decision: %+v", got)
 	}
 }
+
+func TestEmptyFileCheck(t *testing.T) {
+	previousRegistry, previousExec := RegistryItems, execCommand
+	t.Cleanup(func() { RegistryItems, execCommand = previousRegistry, previousExec })
+	RegistryItems, execCommand = fakeRegistryItems, fakeExecCommandAppx
+
+	for _, tc := range []struct {
+		name       string
+		item       catalog.Item
+		action     string
+		wantAction bool
+		wantState  ObservedState
+	}{
+		{"missing install", registryCheckItemNotInstalled, "install", true, Absent},
+		{"missing update only", registryCheckItemNotInstalled, "update", false, Absent},
+		{"outdated update", registryCheckItemOutdated, "update", true, UpdateAvailable},
+		{"current install", registryCheckItem, "install", false, Installed},
+		{"installed removal", registryCheckItem, "uninstall", true, Installed},
+		{"missing removal", registryCheckItemNotInstalled, "uninstall", false, Absent},
+		{"AppX missing install", appxCheckNotInstalled, "install", true, Absent},
+		{"AppX missing update only", appxCheckNotInstalled, "update", false, Absent},
+		{"AppX outdated update", appxCheckOutdated, "update", true, UpdateAvailable},
+		{"AppX current install", appxCheckInstalled, "install", false, Installed},
+		{"AppX installed removal", appxCheckInstalled, "uninstall", true, Installed},
+		{"empty alone install", catalog.Item{}, "install", false, Unknown},
+		{"empty alone update", catalog.Item{}, "update", false, Unknown},
+		{"empty alone removal", catalog.Item{}, "uninstall", false, Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := tc.item
+			item.Check.File = []catalog.FileCheck{}
+			if got, err := CheckStatus(item, tc.action, ""); err != nil || got != tc.wantAction {
+				t.Errorf("CheckStatus = %v, %v, want %v, nil", got, err, tc.wantAction)
+			}
+			got, err := Observe(item, tc.action, "")
+			if err != nil || got.State != tc.wantState || got.ActionNeeded != tc.wantAction {
+				t.Errorf("Observe = %+v, %v, want %v, action %v", got, err, tc.wantState, tc.wantAction)
+			}
+		})
+	}
+}
+
+func TestNonemptyFileCheckPrecedesRegistry(t *testing.T) {
+	previous := RegistryItems
+	t.Cleanup(func() { RegistryItems = previous })
+	RegistryItems = fakeRegistryItems
+	item := registryCheckItem
+	item.Check.File = pathMissing.Check.File
+	got, err := Observe(item, "install", "")
+	if err != nil || got.State != Absent || !got.ActionNeeded {
+		t.Fatalf("expected missing file to take precedence over installed registry item, got %+v, %v", got, err)
+	}
+}

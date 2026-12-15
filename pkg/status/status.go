@@ -381,7 +381,7 @@ func observe(catalogItem catalog.Item, installType, cachePath, urlPackages strin
 		}
 		return observation(state, "", detail, actionNeeded), err
 
-	} else if catalogItem.Check.File != nil {
+	} else if len(catalogItem.Check.File) > 0 {
 		gorillalog.Info("Checking status via file:", catalogItem.DisplayName)
 		actionNeeded, state, installedVersion, detail, err := checkPathEvidence(catalogItem, installType)
 		return observation(state, installedVersion, detail, actionNeeded), err

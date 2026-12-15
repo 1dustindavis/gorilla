@@ -25,7 +25,7 @@ var (
 	adminCheckFunc                  = adminCheck
 	mkdirAllFunc                    = os.MkdirAll
 	managedResultWarnFunc           = gorillalog.Warn
-	manifestGetFunc                 = manifest.Get
+	manifestGetFunc                 = manifest.GetWithTrace
 	catalogGetFunc                  = catalog.Get
 	processManifestsFunc            = process.Manifests
 	processInstallResultsFunc       = process.InstallResults
@@ -54,11 +54,11 @@ func prepareManagedEnvironment(cfg config.Configuration, requireAdmin bool) erro
 	return nil
 }
 
-func prepareManagedExecution(cfg config.Configuration) (managedrun.PreparedContext, error) {
+func prepareManagedExecution(cfg config.Configuration, runReport *report.Report) (managedrun.PreparedContext, error) {
 	download.SetConfig(cfg)
 
 	gorillalog.Info("Retrieving manifest:", cfg.Manifest)
-	manifests, newCatalogs, err := manifestGetFunc(cfg)
+	manifests, newCatalogs, err := manifestGetFunc(cfg, &runReport.Trace)
 	if err != nil {
 		return managedrun.PreparedContext{}, fmt.Errorf("unable to retrieve manifest: %w", err)
 	}
@@ -70,8 +70,15 @@ func prepareManagedExecution(cfg config.Configuration) (managedrun.PreparedConte
 	gorillalog.Info("Retrieving catalog:", cfg.Catalogs)
 	catalogs, err := catalogGetFunc(cfg)
 	if err != nil {
+		var failure *catalog.LoadError
+		if errors.As(err, &failure) {
+			runReport.Catalog = failure.Loaded
+			runReport.FailedCatalog = failure.Name
+		}
 		return managedrun.PreparedContext{}, fmt.Errorf("unable to retrieve catalog: %w", err)
 	}
+
+	runReport.Catalog = slices.Clone(cfg.Catalogs)
 
 	// Checks share fresh registry evidence until an install or uninstall attempt
 	// invalidates it.
@@ -107,11 +114,13 @@ func executeManagedRun(cfg config.Configuration, serviceRun bool) (managedrun.Ru
 	if err := gorillalog.NewLog(cfg); err != nil {
 		return managedrun.RunResult{}, fmt.Errorf("unable to initialize logger: %w", err)
 	}
-	runReport := report.Start(cfg.Manifest, cfg.Catalogs, cfg.CheckOnly)
-	if !cfg.CheckOnly {
+	runReport := report.Start(cfg.Manifest, []string{}, cfg.CheckOnly)
+	if cfg.CheckOnly {
+		defer printManagedReport(runReport)
+	} else {
 		defer saveManagedReport(runReport, cfg.AppDataPath)
 	}
-	ctx, err := prepareManagedExecution(cfg)
+	ctx, err := prepareManagedExecution(cfg, runReport)
 	if err != nil {
 		runReport.RunErrorCode = "repository_preparation_failed"
 		return managedrun.RunResult{}, err
@@ -144,11 +153,6 @@ func executeManagedRun(cfg config.Configuration, serviceRun bool) (managedrun.Ru
 	updateResults := processUpdateResultsFunc(updates, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
 	runReport.Record(updateResults)
 	logManagedResultFailures("update", updateResults)
-	if ctx.Config.CheckOnly {
-		if err := runReport.Print(os.Stdout); err != nil {
-			gorillalog.Warn("Unable to print Gorilla report:", err)
-		}
-	}
 	gorillalog.Info("Cleaning up the cache...")
 	processCleanUpFunc(ctx.Config.CachePath)
 	gorillalog.Info("Done!")
@@ -187,11 +191,11 @@ func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAct
 	if err := gorillalog.NewLog(cfg); err != nil {
 		return managedrun.ItemRunResult{}, fmt.Errorf("unable to initialize logger: %w", err)
 	}
-	runReport := report.Start(cfg.Manifest, cfg.Catalogs, cfg.CheckOnly)
+	runReport := report.Start(cfg.Manifest, []string{}, cfg.CheckOnly)
 	if !cfg.CheckOnly {
 		defer saveManagedReport(runReport, cfg.AppDataPath)
 	}
-	ctx, err := prepareManagedExecution(cfg)
+	ctx, err := prepareManagedExecution(cfg, runReport)
 	if err != nil {
 		runReport.RunErrorCode = "repository_preparation_failed"
 		return managedrun.ItemRunResult{}, err
@@ -233,6 +237,12 @@ func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAct
 		return managedrun.ItemRunResult{}, fmt.Errorf("targeted RemoveItem returned no result for %q", requestedItem)
 	}
 	return managedrun.ItemRunResult{}, fmt.Errorf("unsupported targeted managed item action %q", requestedAction)
+}
+
+func printManagedReport(runReport *report.Report) {
+	if err := runReport.Print(os.Stdout); err != nil {
+		gorillalog.Warn("Unable to print Gorilla report:", err)
+	}
 }
 
 func saveManagedReport(runReport *report.Report, appDataPath string) {

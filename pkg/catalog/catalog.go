@@ -3,6 +3,7 @@ package catalog
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
@@ -65,14 +66,22 @@ type AppxCheck struct {
 // This abstraction allows us to override the function while testing
 var downloadGet = download.Get
 
+// LoadError identifies where ordered catalog loading stopped without
+// requiring callers to parse or publish the underlying repository URL.
+type LoadError struct {
+	Name   string
+	Loaded []string
+	Err    error
+}
+
+func (e *LoadError) Error() string { return e.Err.Error() }
+func (e *LoadError) Unwrap() error { return e.Err }
+
 // Get returns a map of `Item` from the catalog and any fatal catalog-loading error.
 func Get(cfg config.Configuration) (map[int]map[string]Item, error) {
 
 	// catalogMap is an map of parsed catalogs
 	var catalogMap = make(map[int]map[string]Item)
-
-	// catalogCount allows us to be sure we are processing catalogs in order
-	var catalogCount = 0
 
 	// Error if dont have at least one catalog
 	if len(cfg.Catalogs) < 1 {
@@ -80,27 +89,25 @@ func Get(cfg config.Configuration) (map[int]map[string]Item, error) {
 	}
 
 	// Loop through the catalogs and get each one in order
-	for _, catalog := range cfg.Catalogs {
+	for index, catalog := range cfg.Catalogs {
 
 		// Download the catalog
 		catalogURL := cfg.URL + "catalogs/" + catalog + ".yaml"
 		gorillalog.Info("Catalog Url:", catalogURL)
 		yamlFile, err := downloadGet(catalogURL)
 		if err != nil {
-			return nil, fmt.Errorf("unable to retrieve catalog %s: %w", catalogURL, err)
+			return nil, &LoadError{Name: catalog, Loaded: slices.Clone(cfg.Catalogs[:index]), Err: fmt.Errorf("unable to retrieve catalog %s: %w", catalogURL, err)}
 		}
 
 		// Parse the catalog
 		var catalogItems map[string]Item
 		err = yaml.Unmarshal(yamlFile, &catalogItems)
 		if err != nil {
-			return nil, fmt.Errorf("unable to parse yaml catalog %s: %w", catalogURL, err)
+			return nil, &LoadError{Name: catalog, Loaded: slices.Clone(cfg.Catalogs[:index]), Err: fmt.Errorf("unable to parse yaml catalog %s: %w", catalogURL, err)}
 		}
 
-		catalogCount++
-
-		// Add the new parsed catalog items to the catalogMap
-		catalogMap[catalogCount] = catalogItems
+		// Catalog priority keys are one-based.
+		catalogMap[index+1] = catalogItems
 	}
 
 	return catalogMap, nil

@@ -205,3 +205,25 @@ func TestBuildCatalogsOutputLoadsThroughCatalogGet(t *testing.T) {
 		t.Fatalf("catalog.Get() loaded unexpected item: %#v", item)
 	}
 }
+
+func TestBuildCatalogsMSIUninstaller(t *testing.T) {
+	repo := t.TempDir()
+	const info = `item_name: App
+catalog: base
+version: 1.0.0
+uninstaller:
+  type: msi
+  upgrade_code: "{4BB76213-C480-4B66-BB00-5D66FC791F09}"
+`
+	writePackageInfo(t, repo, "app.yaml", info)
+	if _, err := BuildCatalogs(repo); err != nil {
+		t.Fatal(err)
+	}
+	if got := readCatalog(t, repo, "base")["App"].Uninstaller.UpgradeCode; got != "{4BB76213-C480-4B66-BB00-5D66FC791F09}" {
+		t.Fatalf("upgrade_code = %q", got)
+	}
+	writePackageInfo(t, repo, "app.yaml", info+"  location: app.msi\n")
+	if _, err := BuildCatalogs(repo); err == nil {
+		t.Fatal("accepted mixed MSI removal methods")
+	}
+}

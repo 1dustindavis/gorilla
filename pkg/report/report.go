@@ -12,6 +12,7 @@ import (
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/installer"
+	"github.com/1dustindavis/gorilla/pkg/manifest"
 	"github.com/1dustindavis/gorilla/pkg/process"
 )
 
@@ -30,6 +31,8 @@ type ItemResult struct {
 // catalog item representation. Results describes execution for every item,
 // including items for which no catalog definition could be resolved.
 type Report struct {
+	manifest.Trace
+	FailedCatalog    string `json:",omitempty"`
 	Manifest         string
 	Catalog          []string
 	StartTime        string `json:",omitempty"`

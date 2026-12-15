@@ -1,6 +1,8 @@
 package manifest
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -51,9 +53,14 @@ conditional_items:
 		}
 	}
 	count := 0
-	docs, _, err := get(cfg, &resolver{collect: func() (facts.Snapshot, error) { count++; return facts.Snapshot{OS: facts.OS{Build: 26100}}, nil }})
+	var trace Trace
+	docs, _, err := get(cfg, &resolver{trace: &trace, collect: func() (facts.Snapshot, error) { count++; return facts.Snapshot{OS: facts.OS{Build: 26100}}, nil }})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(trace.Manifests, []string{"root", "a", "b"}) || !reflect.DeepEqual(trace.LocalManifests, []string{path}) ||
+		!reflect.DeepEqual(trace.Conditions, []ConditionResult{{"root", 1, 4, "matched"}, {"root", 2, 8, "unmatched"}, {"root", 3, 11, "matched"}, {"b", 1, 2, "matched"}}) {
+		t.Fatalf("trace: %+v", trace)
 	}
 	if count != 1 || len(docs) != 4 || strings.Join(calls, ",") != "manifests/root.yaml,manifests/a.yaml,manifests/b.yaml" {
 		t.Fatalf("%d %v %+v", count, calls, docs)
@@ -72,5 +79,31 @@ func TestRejectInvalidBlocks(t *testing.T) {
 		if _, err := AllBranches("origin", []byte("conditional_items: "+bad)); err == nil || !strings.Contains(err.Error(), "origin") {
 			t.Errorf("%s: %v", bad, err)
 		}
+	}
+}
+
+func TestTraceConditionFailures(t *testing.T) {
+	for _, tc := range []struct{ block, outcome string }{
+		{"condition: false", "invalid_block"},
+		{"condition: 'os.private == 1'", "compile_failed"},
+		{"condition: 'true'", "facts_failed"},
+		{"condition: 'custom.private > 1'", "evaluation_failed"},
+	} {
+		t.Run(tc.outcome, func(t *testing.T) {
+			var trace Trace
+			r := resolver{trace: &trace, collect: func() (facts.Snapshot, error) {
+				if tc.outcome == "facts_failed" {
+					return facts.Snapshot{}, errors.New("private details")
+				}
+				return facts.Snapshot{Custom: map[string]any{"private": "private value"}}, nil
+			}}
+			if _, err := r.parse("main", []byte("conditional_items:\n- "+tc.block), false); err == nil {
+				t.Fatal("expected failure")
+			}
+			data, err := json.Marshal(trace)
+			if err != nil || strings.Contains(string(data), "private") || !reflect.DeepEqual(trace.Conditions, []ConditionResult{{"main", 1, 2, tc.outcome}}) {
+				t.Fatalf("trace: %s, %v", data, err)
+			}
+		})
 	}
 }

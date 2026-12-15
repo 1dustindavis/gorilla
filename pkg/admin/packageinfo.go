@@ -85,6 +85,9 @@ func loadPackageInfo(repoPath string) ([]packageInfoRecord, error) {
 		if err := validateCatalogName(parsed.Catalog); err != nil {
 			return nil, fmt.Errorf("%s: %w", displayPath, err)
 		}
+		if err := parsed.Item.ValidateMSICodes(); err != nil {
+			return nil, fmt.Errorf("%s: %w", displayPath, err)
+		}
 		if parsed.Item.Version == "" {
 			return nil, fmt.Errorf("%s: version is required", displayPath)
 		}

@@ -4,7 +4,8 @@ param(
     [string]$GorillaExePath,
     [ValidateLength(1, 10)]
     [ValidatePattern('^[A-Za-z][A-Za-z0-9]*$')]
-    [string]$FixtureNamespace = "Release"
+    [string]$FixtureNamespace = "Release",
+    [switch]$TestMsiCodes
 )
 
 Set-StrictMode -Version Latest
@@ -227,6 +228,46 @@ try {
     Assert-AppxMissing -Name $msixPackageName
     Assert-AppxMissing -Name $msixNoUninstallerPackageName
     $results += "[PASS] Uninstall"
+
+    if ($TestMsiCodes) {
+        $configMsi = Join-Path $configRoot "msi-codes.yaml"
+        Write-Config -ManifestName "integration-msi-codes" -Path $configMsi -FileUrl $fileUrl
+        $manifestMsi = Join-Path $repoRoot "manifests/integration-msi-codes.yaml"
+        foreach ($key in "product_code", "upgrade_code") {
+            $currentPhase = "MSI removal by $key"
+            "name: integration-msi-codes`nmanaged_installs: [MsiV1]" | Set-Content -LiteralPath $manifestMsi
+            Run-Gorilla -ExePath $gorillaExePath -ConfigPath $configMsi -Phase "Install for $key"
+            Assert-Content -Path $msiMarker -Expected "1.0.0"
+
+            # WiX generates the product code at build time. The upgrade code is fixed.
+            $code = "{4BB76213-C480-4B66-BB00-5D66FC791F09}"
+            if ($key -eq "product_code") {
+                $keys = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
+                        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+                $products = @(Get-ItemProperty -Path $keys | Where-Object {
+                    $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -eq "gorilla-it-msi"
+                })
+                if ($products.Count -ne 1) { throw "Expected one installed fixture MSI" }
+                $code = $products[0].PSChildName
+            }
+            @"
+
+MsiBy${key}:
+  display_name: MsiBy$key
+  check:
+    file:
+      - path: '$msiMarker'
+  uninstaller:
+    type: msi
+    ${key}: '$code'
+  version: 1.0.0
+"@ | Add-Content -LiteralPath (Join-Path $repoRoot "catalogs/integration.yaml")
+            "name: integration-msi-codes`nmanaged_uninstalls: [MsiBy$key]" | Set-Content -LiteralPath $manifestMsi
+            Run-Gorilla -ExePath $gorillaExePath -ConfigPath $configMsi -Phase $currentPhase
+            Assert-Missing -Path $msiMarker
+            $results += "[PASS] $currentPhase"
+        }
+    }
 
     $currentPhase = "targeted App Catalog execution"
     Write-Host "::group::[TEST] Targeted App Catalog execution"

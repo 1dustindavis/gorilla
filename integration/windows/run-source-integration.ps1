@@ -90,4 +90,5 @@ if ($useValidPrebuiltFixtures) {
 & (Join-Path $PSScriptRoot "run-release-integration.ps1") `
     -WorkRoot $WorkRoot `
     -GorillaExePath $GorillaExePath `
-    -FixtureNamespace $FixtureNamespace
+    -FixtureNamespace $FixtureNamespace `
+    -TestMsiCodes

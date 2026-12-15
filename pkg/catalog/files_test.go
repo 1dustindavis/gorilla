@@ -11,6 +11,7 @@ func TestValidateFiles(t *testing.T) {
 	hash := strings.Repeat("a", 64)
 	ref := FileRef{Location: "packages/site/check.ps1", Hash: hash}
 	msi := InstallerItem{Type: "msi", Location: "packages/site/setup.msi", Hash: hash}
+	noExt := InstallerItem{Type: "exe", Location: "packages/site/setup", Hash: hash}
 	for _, kind := range []string{"msi", "exe", "ps1", "msix", "nupkg"} {
 		action := InstallerItem{Type: kind, Location: "packages/site/setup." + kind, Hash: hash}
 		if err := (Item{Installer: action, PreScriptFile: &ref}).ValidateFiles(); err != nil {
@@ -35,6 +36,8 @@ func TestValidateFiles(t *testing.T) {
 		}
 	}
 	for name, item := range map[string]Item{
+		"EXE without suffix": {Installer: noExt, PreScriptFile: &ref},
+		"remove no suffix":   {Uninstaller: InstallerItem{Type: "exe", Location: "packages/site/remove", Hash: hash, AdditionalFiles: []FileRef{ref}}},
 		"unknown type":       {Installer: InstallerItem{Type: "unknown", Location: msi.Location, Hash: hash}, PreScriptFile: &ref},
 		"missing type":       {Installer: InstallerItem{Location: msi.Location, Hash: hash}, PostScriptFile: &ref},
 		"check conflict":     {Check: InstallCheck{Script: "exit 0", ScriptFile: &ref}},

@@ -64,7 +64,12 @@ func (a InstallerItem) validateFiles(pre, post *FileRef) error {
 		return nil
 	}
 	switch a.Type {
-	case "msi", "exe", "ps1":
+	case "exe":
+		// Windows may append a PATHEXT suffix and run a different file.
+		if path.Ext(a.Location) == "" {
+			return fmt.Errorf("EXE location %q must include a file extension", a.Location)
+		}
+	case "msi", "ps1":
 	case "msix", "nupkg":
 		if len(a.AdditionalFiles) > 0 {
 			return fmt.Errorf("additional_files requires type msi, exe or ps1")

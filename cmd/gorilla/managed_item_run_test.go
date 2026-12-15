@@ -20,6 +20,7 @@ import (
 	managed "github.com/1dustindavis/gorilla/pkg/managedrun"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 	"github.com/1dustindavis/gorilla/pkg/process"
+	"github.com/1dustindavis/gorilla/pkg/report"
 	"github.com/1dustindavis/gorilla/pkg/service"
 )
 
@@ -49,7 +50,7 @@ func withManagedExecutionHooks(t *testing.T) {
 	})
 
 	adminCheckFunc = func() (bool, error) { return true, nil }
-	manifestGetFunc = func(config.Configuration) ([]manifest.Item, []string, error) {
+	manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
 		return []manifest.Item{{OptionalInstalls: []string{"AppB"}}}, []string{"manifest-catalog"}, nil
 	}
 	catalogGetFunc = func(cfg config.Configuration) (map[int]map[string]catalog.Item, error) {
@@ -155,7 +156,7 @@ func TestRemovalBlockedWhenDependencyBecomesRequired(t *testing.T) {
 	withManagedExecutionHooks(t)
 	cfg := targetedTestConfig(t)
 	required := false
-	manifestGetFunc = func(config.Configuration) ([]manifest.Item, []string, error) {
+	manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
 		m := manifest.Item{OptionalInstalls: []string{"AppB"}}
 		if required {
 			m.Installs = []string{"AppA"}
@@ -166,7 +167,7 @@ func TestRemovalBlockedWhenDependencyBecomesRequired(t *testing.T) {
 		installer := catalog.InstallerItem{Type: "msi", Location: "test.msi"}
 		return map[int]map[string]catalog.Item{1: {"AppA": {Installer: installer, Dependencies: []string{"Runtime"}}, "Runtime": {Installer: installer, Dependencies: []string{"AppB"}}, "AppB": {Installer: installer}}}, nil
 	}
-	before, err := prepareManagedExecution(cfg)
+	before, err := prepareManagedExecution(cfg, &report.Report{})
 	if err != nil || !manifest.Eligible(before.Manifests, "AppB", true) || service.RequiredDependency(before, "AppB") {
 		t.Fatalf("expected removable item at admission: %v", err)
 	}
@@ -221,7 +222,7 @@ func TestManagedItemRunRejectsUnsupportedActionBeforeExecution(t *testing.T) {
 	withManagedExecutionHooks(t)
 	cfg := targetedTestConfig(t)
 
-	manifestGetFunc = func(config.Configuration) ([]manifest.Item, []string, error) {
+	manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
 		t.Fatal("unsupported action must be rejected before managed context loading")
 		return nil, nil, nil
 	}
@@ -268,7 +269,7 @@ func TestServiceRunReconcilesPreparedSelectionsBeforeProcessing(t *testing.T) {
 	}
 
 	cfg.CachePath = t.TempDir()
-	manifestGetFunc = manifest.Get
+	manifestGetFunc = manifest.GetWithTrace
 	cfg.CheckOnly = false
 	t.Cleanup(gorillalog.Close)
 	path := filepath.Join(cfg.AppDataPath, "service-manifest.yaml")
@@ -334,7 +335,7 @@ func TestManagedRunReturnsExactPreparedExecutionState(t *testing.T) {
 
 	manifests := []manifest.Item{{Name: "manifest-a"}}
 	catalogs := map[int]map[string]catalog.Item{0: {"AppB": {DisplayName: "App B"}}}
-	manifestGetFunc = func(config.Configuration) ([]manifest.Item, []string, error) {
+	manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
 		return manifests, []string{"manifest-catalog"}, nil
 	}
 	catalogGetFunc = func(got config.Configuration) (map[int]map[string]catalog.Item, error) {
@@ -420,7 +421,7 @@ func TestManagedItemRunPropagatesPreparationFailure(t *testing.T) {
 	withManagedExecutionHooks(t)
 	cfg := targetedTestConfig(t)
 
-	manifestGetFunc = func(config.Configuration) ([]manifest.Item, []string, error) {
+	manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
 		return nil, nil, errors.New("manifest boom")
 	}
 

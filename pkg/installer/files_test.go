@@ -91,6 +91,34 @@ func TestInstallerFiles(t *testing.T) {
 	}
 }
 
+func TestUninstallRejectsMSICodeWithFiles(t *testing.T) {
+	cache := t.TempDir()
+	msi := fixtureFile("remove.msi", "msi")
+	extra := fixtureFile("settings.xml", "config")
+	for name, body := range map[string]string{msi.Location: "msi", extra.Location: "config"} {
+		if err := os.WriteFile(filepath.Join(cache, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	item := catalog.Item{
+		Check: catalog.InstallCheck{File: []catalog.FileCheck{{Path: filepath.Join(cache, msi.Location)}}},
+		Uninstaller: catalog.InstallerItem{
+			Type: "msi", Location: msi.Location, Hash: msi.Hash, AdditionalFiles: []catalog.FileRef{extra},
+			UpgradeCode: "{4BB76213-C480-4B66-BB00-5D66FC791F09}",
+		},
+	}
+	old := execCommand
+	t.Cleanup(func() { execCommand = old })
+	execCommand = func(string, ...string) *exec.Cmd {
+		t.Fatal("ran an uninstaller with both an MSI code and files")
+		return nil
+	}
+	r := InstallResult(item, "uninstall", "https://example.invalid/", cache, false)
+	if r.Outcome != OutcomeFailed || r.ErrorCode != "invalid_uninstall_definition" {
+		t.Fatalf("expected invalid uninstall definition, got %+v", r)
+	}
+}
+
 func TestMissingDetectorDoesNotFallBack(t *testing.T) {
 	cache := t.TempDir()
 	file := fixtureFile("packages/detect.ps1", "exit 0")

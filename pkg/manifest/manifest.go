@@ -34,10 +34,18 @@ var downloadGet = download.Get
 // 2) Aditional catalogs that need to be added to the config
 // 3) Any retrieval or parse error encountered while loading manifests
 func Get(cfg config.Configuration) (manifests []Item, newCatalogs []string, err error) {
-	return get(cfg, &resolver{collect: func() (facts.Snapshot, error) { return facts.Collect(cfg.AppDataPath) }})
+	return GetWithTrace(cfg, nil)
+}
+
+// GetWithTrace preserves completed inputs even if a later document fails.
+func GetWithTrace(cfg config.Configuration, trace *Trace) ([]Item, []string, error) {
+	return get(cfg, &resolver{trace: trace, collect: func() (facts.Snapshot, error) { return facts.Collect(cfg.AppDataPath) }})
 }
 
 func get(cfg config.Configuration, r *resolver) (manifests []Item, newCatalogs []string, err error) {
+	if r.trace != nil {
+		*r.trace = Trace{Manifests: []string{}}
+	}
 	// Remote identity comes from the requested logical name. The optional YAML
 	// name is descriptive and must not cause a different document to be dropped.
 	manifestsList := []string{cfg.Manifest}
@@ -59,6 +67,9 @@ func get(cfg config.Configuration, r *resolver) (manifests []Item, newCatalogs [
 	for manifestsProcessed := 0; manifestsProcessed < len(manifestsList); manifestsProcessed++ {
 		currentManifest := manifestsList[manifestsProcessed]
 
+		if r.trace != nil {
+			r.trace.FailedManifest = currentManifest
+		}
 		// Download the manifest
 		manifestURL := cfg.URL + "manifests/" + currentManifest + ".yaml"
 		gorillalog.Info("Manifest Url:", manifestURL)
@@ -72,6 +83,10 @@ func get(cfg config.Configuration, r *resolver) (manifests []Item, newCatalogs [
 			return nil, nil, err
 		}
 
+		if r.trace != nil {
+			r.trace.Manifests = append(r.trace.Manifests, currentManifest)
+			r.trace.FailedManifest = ""
+		}
 		for _, includedManifest := range newManifest.Includes {
 			if _, exists := queuedManifests[includedManifest]; exists {
 				continue
@@ -93,6 +108,9 @@ func get(cfg config.Configuration, r *resolver) (manifests []Item, newCatalogs [
 	}
 	if len(cfg.LocalManifests) > 0 {
 		for _, manifestPath := range cfg.LocalManifests {
+			if r.trace != nil {
+				r.trace.FailedManifest = manifestPath
+			}
 			manifestIdentity, err := localManifestIdentity(manifestPath)
 			if err != nil {
 				return nil, nil, err
@@ -114,12 +132,18 @@ func get(cfg config.Configuration, r *resolver) (manifests []Item, newCatalogs [
 			if err != nil {
 				return nil, nil, err
 			}
+			if r.trace != nil {
+				r.trace.LocalManifests = append(r.trace.LocalManifests, manifestPath)
+			}
 			localManifest.serviceSelection = manifestIdentity == selectionPath
 			manifests = append(manifests, localManifest)
 			appendCatalogs(localManifest.Catalogs)
 		}
 	}
 
+	if r.trace != nil {
+		r.trace.FailedManifest = ""
+	}
 	// Standalone execution and CheckOnly also consume the service file.
 	// Filter in memory only. The service owns persistence.
 	for i := range manifests {

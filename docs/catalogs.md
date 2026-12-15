@@ -107,12 +107,26 @@ check:
 
 - `type`: `nupkg`, `msi`, `exe`, `ps1`, or `msix`.
 - `location`: Package path relative to `url_packages` or `url`.
-- `hash`: Required SHA-256 of the package.
+- `hash`: Required SHA-256 for downloaded packages.
 - `arguments`: Optional arguments for MSI, EXE, or MSIX installation and EXE removal.
 - `additional_files`: [Files the installer or uninstaller needs](#additional-files).
 - `package_id`: Optional Chocolatey package ID for `nupkg`; setting it avoids ambiguous automatic detection.
 
 For MSIX removal, set `uninstaller.type: msix`. No uninstaller `location` or `hash` is needed; Gorilla uses `check.appx.name` to remove the provisioned package and per-user registrations.
+
+### MSI removal
+
+Keep the usual `check` to detect the app. To remove a machine-wide installation without downloading the MSI, use the exact product code or the upgrade code shared across releases.
+
+```yaml
+uninstaller:
+  type: msi
+  upgrade_code: "{4BB76213-C480-4B66-BB00-5D66FC791F09}"
+```
+
+For an exact match, replace `upgrade_code` with `product_code` and the product's GUID. Quote the GUID and include the braces. Omit `location`, `hash`, `arguments`, `package_id` and `additional_files`.
+
+If the check calls for removal, Gorilla requires exactly one installed machine-wide product to match. Use `product_code` when editions or architectures share an upgrade code. Existing MSI uninstallers using `location` and `hash` still work.
 
 ## Additional files
 
@@ -130,7 +144,7 @@ installer:
       hash: <sha256>
 ```
 
-Use `additional_files` with `msi`, `exe` or `ps1`. Give each file a unique name, ignoring case. Use a separate directory for each version. Gorilla starts the installer in that directory in the cache, so arguments can refer to files by name. List any files needed for removal under `uninstaller.additional_files`.
+Use `additional_files` with `msi`, `exe` or `ps1`. Give each file a unique name, ignoring case. Include the extension in EXE filenames. Use a separate directory for each version. Gorilla starts the installer in that directory in the cache, so arguments can refer to files by name. List any files needed for removal under `uninstaller.additional_files`.
 
 Gorilla downloads the files you list. The installer decides how to use them. For example, an EXE can take `arguments: ["/configure", "settings.xml"]`. If a patch needs an absolute path, a PowerShell installer can use `$PSScriptRoot` to locate the patch.
 

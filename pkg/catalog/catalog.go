@@ -1,8 +1,11 @@
 package catalog
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
@@ -32,9 +35,48 @@ type InstallerItem struct {
 	Type            string    `yaml:"type"`
 	Location        string    `yaml:"location"`
 	Hash            string    `yaml:"hash"`
+	ProductCode     string    `yaml:"product_code,omitempty"`
+	UpgradeCode     string    `yaml:"upgrade_code,omitempty"`
 	PackageID       string    `yaml:"package_id"`
 	Arguments       []string  `yaml:"arguments"`
 	AdditionalFiles []FileRef `yaml:"additional_files,omitempty" json:",omitempty"`
+}
+
+var msiCode = regexp.MustCompile(`(?i)^\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}$`)
+
+// HasMSICode reports whether removal uses a Windows Installer identifier.
+func (u InstallerItem) HasMSICode() bool {
+	return u.ProductCode != "" || u.UpgradeCode != ""
+}
+
+// ValidateMSICodes keeps code-based removal separate from file-based removal.
+func (item Item) ValidateMSICodes() error {
+	if item.Installer.HasMSICode() {
+		return errors.New("product_code and upgrade_code are only supported under uninstaller")
+	}
+	u := item.Uninstaller
+	if !u.HasMSICode() {
+		return nil
+	}
+	if u.Type != "msi" || (u.ProductCode != "" && u.UpgradeCode != "") {
+		return errors.New("specify only one of product_code or upgrade_code with uninstaller.type msi")
+	}
+	if u.Location != "" || u.Hash != "" || u.PackageID != "" || len(u.Arguments) > 0 || len(u.AdditionalFiles) > 0 {
+		return errors.New("MSI code removal cannot specify location, hash, package_id, arguments or additional_files")
+	}
+	if !msiCode.MatchString(cmp.Or(u.ProductCode, u.UpgradeCode)) {
+		return errors.New("MSI product_code or upgrade_code must be a GUID enclosed in braces")
+	}
+	return nil
+}
+
+// CanUninstall reports whether this item defines a usable removal method.
+func (item Item) CanUninstall() bool {
+	u := item.Uninstaller
+	if u.HasMSICode() || item.Installer.HasMSICode() {
+		return item.ValidateMSICodes() == nil
+	}
+	return (u.Type != "" && u.Location != "") || u.Type == "msix" || item.Installer.Type == "msix"
 }
 
 // InstallCheck holds information about how to check the status of a catalog item
@@ -69,14 +111,22 @@ type AppxCheck struct {
 // This abstraction allows us to override the function while testing
 var downloadGet = download.Get
 
+// LoadError identifies where ordered catalog loading stopped without
+// requiring callers to parse or publish the underlying repository URL.
+type LoadError struct {
+	Name   string
+	Loaded []string
+	Err    error
+}
+
+func (e *LoadError) Error() string { return e.Err.Error() }
+func (e *LoadError) Unwrap() error { return e.Err }
+
 // Get returns a map of `Item` from the catalog and any fatal catalog-loading error.
 func Get(cfg config.Configuration) (map[int]map[string]Item, error) {
 
 	// catalogMap is an map of parsed catalogs
 	var catalogMap = make(map[int]map[string]Item)
-
-	// catalogCount allows us to be sure we are processing catalogs in order
-	var catalogCount = 0
 
 	// Error if dont have at least one catalog
 	if len(cfg.Catalogs) < 1 {
@@ -84,27 +134,25 @@ func Get(cfg config.Configuration) (map[int]map[string]Item, error) {
 	}
 
 	// Loop through the catalogs and get each one in order
-	for _, catalog := range cfg.Catalogs {
+	for index, catalog := range cfg.Catalogs {
 
 		// Download the catalog
 		catalogURL := cfg.URL + "catalogs/" + catalog + ".yaml"
 		gorillalog.Info("Catalog Url:", catalogURL)
 		yamlFile, err := downloadGet(catalogURL)
 		if err != nil {
-			return nil, fmt.Errorf("unable to retrieve catalog %s: %w", catalogURL, err)
+			return nil, &LoadError{Name: catalog, Loaded: slices.Clone(cfg.Catalogs[:index]), Err: fmt.Errorf("unable to retrieve catalog %s: %w", catalogURL, err)}
 		}
 
 		// Parse the catalog
 		var catalogItems map[string]Item
 		err = yaml.Unmarshal(yamlFile, &catalogItems)
 		if err != nil {
-			return nil, fmt.Errorf("unable to parse yaml catalog %s: %w", catalogURL, err)
+			return nil, &LoadError{Name: catalog, Loaded: slices.Clone(cfg.Catalogs[:index]), Err: fmt.Errorf("unable to parse yaml catalog %s: %w", catalogURL, err)}
 		}
 
-		catalogCount++
-
-		// Add the new parsed catalog items to the catalogMap
-		catalogMap[catalogCount] = catalogItems
+		// Catalog priority keys are one-based.
+		catalogMap[index+1] = catalogItems
 	}
 
 	return catalogMap, nil

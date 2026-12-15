@@ -59,6 +59,14 @@ Package-info can still use the normal catalog fields, including display name, de
 
 See [the package-info example](../examples/example_package-info.yaml).
 
+## Import packages with AutoPkg
+
+[Gorilla Recipes](https://github.com/1dustindavis/gorilla-recipes) includes AutoPkg recipes and processors that download and verify Windows installers. You can run them on any platform AutoPkg supports, including macOS and Linux.
+
+Follow the [quick start](https://github.com/1dustindavis/gorilla-recipes#quick-start) to create trusted overrides. Set `GORILLA_REPO` in each override to the same local staging directory.
+
+For example, `VSCode-Win64.gorilla` saves the installer in `packages/` and writes a package-info record under `packages-info/`. After all imports succeed, run `MakeCatalogs.gorilla` to call `gorilla admin build`. The recipes use the `alpha` catalog by default. Review `catalogs/alpha.yaml` before publishing. The recipes leave your manifests unchanged.
+
 ## Repository cleanup
 
 For repositories that use conditional assignments, run cleanup with Gorilla 2.32.0 or later. Older versions can delete packages referenced only in conditional blocks.

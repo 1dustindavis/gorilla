@@ -44,6 +44,47 @@ Set-Content $env:GORILLA_TEST_MARKER 'done'`),
 		Uninstaller: catalog.InstallerItem{Type: "ps1", Location: remove.Location, Hash: remove.Hash,
 			AdditionalFiles: []catalog.FileRef{*write("packages/remove config.txt", "remove")}},
 	}
+	t.Run("unsupported installer", func(t *testing.T) {
+		t.Setenv("GORILLA_TEST_MARKER", filepath.Join(t.TempDir(), "marker"))
+		bad := item
+		bad.Installer.Type = "unknown"
+		r := InstallResult(bad, "install", base, t.TempDir(), false)
+		if r.Outcome != OutcomeFailed || !strings.Contains(r.Message, "unknown") {
+			t.Fatalf("unexpected result: %+v", r)
+		}
+		if _, err := os.Stat(os.Getenv("GORILLA_TEST_MARKER")); !os.IsNotExist(err) {
+			t.Fatal("pre-install script ran for an unsupported installer")
+		}
+	})
+	for _, tc := range []struct{ name, target string }{
+		{"external script changes installer", install.Location},
+		{"inline script changes companion", "packages/settings.txt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cache := t.TempDir()
+			marker := filepath.Join(t.TempDir(), "marker")
+			t.Setenv("GORILLA_TEST_MARKER", marker)
+			t.Setenv("GORILLA_TEST_TARGET", filepath.Join(cache, tc.target))
+			const change = `
+Set-Content $env:GORILLA_TEST_MARKER 'pre'
+Add-Content -LiteralPath $env:GORILLA_TEST_TARGET -Value '# changed' -ErrorAction Stop`
+			bad := item
+			if tc.target == install.Location {
+				bad.PreScriptFile = write("shared/change.ps1", change)
+			} else {
+				bad.Installer.AdditionalFiles = []catalog.FileRef{*write(tc.target, "original")}
+				bad.PreScriptFile = nil
+				bad.PreScript = change
+			}
+			r := InstallResult(bad, "install", base, cache, false)
+			if r.Outcome != OutcomeFailed || r.ErrorCode != "download_failed" || !strings.Contains(r.Message, tc.target) {
+				t.Fatalf("expected verification to fail for %s: %+v", tc.target, r)
+			}
+			if data, err := os.ReadFile(marker); err != nil || strings.TrimSpace(string(data)) != "pre" {
+				t.Fatalf("expected only the pre-install script to run, got %q: %v", data, err)
+			}
+		})
+	}
 	run := func(action string, checkOnly bool, want Outcome) {
 		t.Helper()
 		if r := InstallResult(item, action, base, cache, checkOnly); r.Outcome != want {

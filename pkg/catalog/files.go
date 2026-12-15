@@ -63,8 +63,14 @@ func (a InstallerItem) validateFiles(pre, post *FileRef) error {
 	if len(a.AdditionalFiles) == 0 && pre == nil && post == nil {
 		return nil
 	}
-	if len(a.AdditionalFiles) > 0 && a.Type != "msi" && a.Type != "exe" && a.Type != "ps1" {
-		return fmt.Errorf("additional_files requires type msi, exe or ps1")
+	switch a.Type {
+	case "msi", "exe", "ps1":
+	case "msix", "nupkg":
+		if len(a.AdditionalFiles) > 0 {
+			return fmt.Errorf("additional_files requires type msi, exe or ps1")
+		}
+	default:
+		return fmt.Errorf("unsupported type %q", a.Type)
 	}
 	primary := FileRef{a.Location, a.Hash}
 	if err := primary.validate(); err != nil {

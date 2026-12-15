@@ -453,6 +453,17 @@ func prepareFiles(action catalog.InstallerItem, base, cachePath string, hooks ..
 	return filepath.Abs(file)
 }
 
+// A pre-install script can change files that were verified during preparation.
+func verifyPreparedFiles(action catalog.InstallerItem, cachePath string) error {
+	primary := catalog.FileRef{Location: action.Location, Hash: action.Hash}
+	for _, file := range append([]catalog.FileRef{primary}, action.AdditionalFiles...) {
+		if !download.Verify(filepath.Join(cachePath, file.Location), file.Hash) {
+			return fmt.Errorf("unable to verify %s after pre-install script", file.Location)
+		}
+	}
+	return nil
+}
+
 func actionRunner(action catalog.InstallerItem, primary string) commandRunner {
 	if len(action.AdditionalFiles) == 0 {
 		return runCommand
@@ -557,6 +568,11 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 					}
 					gorillalog.Warn(msg)
 					return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "preinstall_script_failed", Message: msg}
+				}
+				if primary != "" {
+					if err := verifyPreparedFiles(item.Installer, cachePath); err != nil {
+						return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "download_failed", Message: err.Error()}
+					}
 				}
 			}
 

@@ -244,7 +244,9 @@ try {
             if ($key -eq "product_code") {
                 $keys = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
                         "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
-                $products = @(Get-ItemProperty -Path $keys | Where-Object DisplayName -eq "gorilla-it-msi")
+                $products = @(Get-ItemProperty -Path $keys | Where-Object {
+                    $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -eq "gorilla-it-msi"
+                })
                 if ($products.Count -ne 1) { throw "Expected one installed fixture MSI" }
                 $code = $products[0].PSChildName
             }

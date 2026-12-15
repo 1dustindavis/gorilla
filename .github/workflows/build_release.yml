@@ -314,7 +314,6 @@ jobs:
           "-X github.com/1dustindavis/gorilla/pkg/version.goVersion=$Env:GO_VERSION"
         ) -join ' '
         $targets = @(
-          @{ OS = 'darwin'; Arch = 'amd64' }
           @{ OS = 'darwin'; Arch = 'arm64' }
           @{ OS = 'linux'; Arch = 'amd64' }
           @{ OS = 'linux'; Arch = 'arm64' }
@@ -349,33 +348,13 @@ jobs:
           Remove-Item Env:CGO_ENABLED -ErrorAction SilentlyContinue
         }
 
-    - name: Create admin SHA-256 checksums
-      shell: pwsh
-      run: |
-        $version = $Env:RELEASE_TAG -replace '^v', ''
-        $names = @(
-          "gorilla-admin-$version-darwin-amd64",
-          "gorilla-admin-$version-darwin-arm64",
-          "gorilla-admin-$version-linux-amd64",
-          "gorilla-admin-$version-linux-arm64"
-        )
-        $lines = foreach ($name in $names) {
-          $path = "build/$name"
-          if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $path" }
-          $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $name"
-        }
-        $checksumPath = "build/gorilla-admin-$version-checksums.txt"
-        [System.IO.File]::WriteAllLines((Join-Path $PWD $checksumPath), [string[]]$lines)
-
-    - name: Upload admin binaries and checksums workflow artifact
+    - name: Upload admin binaries workflow artifact
       uses: actions/upload-artifact@v6
       with:
         name: gorilla-admin-release
         path: |
-          ./build/gorilla-admin-*-darwin-*
+          ./build/gorilla-admin-*-darwin-arm64
           ./build/gorilla-admin-*-linux-*
-          ./build/gorilla-admin-*-checksums.txt
         if-no-files-found: error
 
     - name: Upload gorilla.exe workflow artifact
@@ -569,7 +548,7 @@ jobs:
         prerelease: true
         makeLatest: false
         bodyFile: release-notes.md
-        artifacts: "./build/${{ env.RELEASE_EXE_NAME }},./build/${{ env.RELEASE_MSIX_NAME }},./build/gorilla-admin-*-darwin-*,./build/gorilla-admin-*-linux-*,./build/gorilla-admin-*-checksums.txt"
+        artifacts: "./build/${{ env.RELEASE_EXE_NAME }},./build/${{ env.RELEASE_MSIX_NAME }},./build/gorilla-admin-*-darwin-arm64,./build/gorilla-admin-*-linux-*"
         commit: ${{ github.sha }}
         tag: ${{ env.RELEASE_TAG }}
         token: ${{ secrets.GITHUB_TOKEN }}
@@ -585,7 +564,7 @@ jobs:
         makeLatest: true
         generateReleaseNotes: true
         generateReleaseNotesPreviousTag: ${{ env.PREVIOUS_STABLE_TAG }}
-        artifacts: "./build/${{ env.RELEASE_EXE_NAME }},./build/${{ env.RELEASE_MSIX_NAME }},./build/gorilla-admin-*-darwin-*,./build/gorilla-admin-*-linux-*,./build/gorilla-admin-*-checksums.txt"
+        artifacts: "./build/${{ env.RELEASE_EXE_NAME }},./build/${{ env.RELEASE_MSIX_NAME }},./build/gorilla-admin-*-darwin-arm64,./build/gorilla-admin-*-linux-*"
         commit: ${{ github.sha }}
         tag: ${{ env.RELEASE_TAG }}
         token: ${{ secrets.GITHUB_TOKEN }}

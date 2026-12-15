@@ -108,6 +108,6 @@ place and blocks another admin operation. Recover them before retrying:
 
 ## Admin binaries for macOS and Linux
 
-Gorilla releases include repository-admin binaries for macOS and Linux. Download the appropriate `gorilla-admin-<version>-<os>-<arch>` file from [GitHub Releases](https://github.com/1dustindavis/gorilla/releases).
+Gorilla releases include repository-admin binaries for macOS (arm64) and Linux (amd64 and arm64). Download the appropriate `gorilla-admin-<version>-<os>-<arch>` file from [GitHub Releases](https://github.com/1dustindavis/gorilla/releases).
 
 These binaries support `gorilla admin build` and `gorilla admin cleanup`, including `--apply`. They are only for repository administration. The Gorilla client and service remain Windows-only.

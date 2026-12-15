@@ -39,41 +39,11 @@ Repository administration does not use client configuration. See [Repository adm
 
 ## Run report
 
-Each managed run replaces `GorillaReport.json`, including an install or removal requested from App Catalog.
-Run `gorilla -C` to print a preview without replacing the saved report.
+Each managed run, including an App Catalog install or removal, replaces `GorillaReport.json`.
 
-### Which files did Gorilla use?
+- `Manifest` is the configured starting manifest. `Manifests`, `LocalManifests`, and `Catalog` list what Gorilla successfully loaded, in order.
+- `Conditions` shows the manifest, block number, line, and outcome for each [conditional assignment](manifests.md#conditional-assignments). It omits expressions and fact values.
+- `Results` shows each item's action, outcome, and error code. `InstalledItems` includes successful installs and updates. `UninstalledItems` lists successful removals.
+- `RunErrorCode` identifies a run-wide failure. If a file failed to load, check `FailedManifest` or `FailedCatalog`.
 
-For example, suppose the configuration above selects the `example` manifest and the `production` catalog.
-The manifest includes `engineering`, which adds the `tools` catalog. A local manifest adds the `testing` catalog.
-This part of the report shows the order Gorilla loaded them in.
-
-```json
-{
-  "Manifest": "example",
-  "Manifests": ["example", "engineering"],
-  "LocalManifests": ["C:\\ProgramData\\gorilla\\local.yaml"],
-  "Catalog": ["production", "tools", "testing"]
-}
-```
-
-- `Manifest` is still the configured starting point. `Manifests` lists repository names in processing order, even when a file has a different `name` inside it. Gorilla processes each include once and skips includes whose conditions didn't match.
-- `LocalManifests` lists the paths Gorilla read after the repository manifests. Missing optional files are skipped. You may see the service's saved selections or a temporary removal manifest here.
-- `Catalog` lists the catalogs Gorilla loaded in priority order. Catalogs from the configuration come first, followed by new ones from the manifests.
-
-If Gorilla stops while loading a file, check `FailedManifest` or `FailedCatalog`. The lists show only files that finished loading.
-For example, if `tools` contains invalid YAML, `Catalog` contains only `production` and `FailedCatalog` is `tools`.
-If a manifest fails, `Catalog` is empty because Gorilla loads all the manifests first.
-In either case, `RunErrorCode` is `repository_preparation_failed` and Gorilla makes no software changes.
-
-For [conditional assignments](manifests.md#conditional-assignments), `Conditions` lists each block Gorilla reached.
-Use `Manifest`, `Block` (starting at 1), and `Line` to find it. `Outcome` is `matched`, `unmatched`, `invalid_block`, `compile_failed`, `facts_failed`, or `evaluation_failed`.
-These entries leave out expression text and fact values.
-
-### What changed?
-
-`Results` lists each item's action, outcome, and any error code. `InstalledItems` includes successful installs and updates.
-`UninstalledItems` lists successful removals. Check `RunErrorCode` for a failure that affected the run as a whole.
-
-In a preview, `CheckOnly` is true and the item lists show planned work. Successful results are marked `planned`.
-If repository preparation fails, Gorilla prints the partial report and still exits with an error.
+Run `gorilla -C` to preview changes without replacing the saved report. Planned actions show up as `planned`. If a file fails to load, Gorilla prints a partial report and exits with an error.

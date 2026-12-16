@@ -194,6 +194,13 @@ func TestPowerShellSingleQuote(t *testing.T) {
 		{"quote only", "'", "''''"},
 		{"statement separator stays literal", "app'; Remove-Item C:\\ -Recurse #", "'app''; Remove-Item C:\\ -Recurse #'"},
 		{"variables are not expanded", "$(Get-Date)", "'$(Get-Date)'"},
+		{"right curly quote is doubled", "Bob\u2019s Editor", "'Bob\u2019\u2019s Editor'"},
+		{"left curly quote is doubled", "Bob\u2018s Editor", "'Bob\u2018\u2018s Editor'"},
+		{"low-9 quote is doubled", "Bob\u201as Editor", "'Bob\u201a\u201as Editor'"},
+		{"high-reversed-9 quote is doubled", "Bob\u201bs Editor", "'Bob\u201b\u201bs Editor'"},
+		{"mixed quote styles", "a'b\u2018c\u2019d\u201ae\u201bf", "'a''b\u2018\u2018c\u2019\u2019d\u201a\u201ae\u201b\u201bf'"},
+		{"curly quote statement separator stays literal", "app\u2019; Remove-Item C:\\ -Recurse #", "'app\u2019\u2019; Remove-Item C:\\ -Recurse #'"},
+		{"non-quote unicode is untouched", "Caf\u00e9 \u65e5\u672c\u8a9e", "'Caf\u00e9 \u65e5\u672c\u8a9e'"},
 	}
 
 	for _, tt := range cases {
@@ -215,18 +222,27 @@ func TestPowerShellSingleQuoteStaysOneLiteral(t *testing.T) {
 		"''",
 		"a'b'c'",
 		"x'; Write-Output pwned; '",
+		"Bob\u2019s Editor",
+		"\u2018",
+		"\u2019",
+		"\u201a",
+		"\u201b",
+		"a\u2018b\u2019c\u201ad\u201be",
+		"x\u2019; Write-Output pwned; \u2018",
 	} {
 		quoted := PowerShellSingleQuote(value)
 		if !strings.HasPrefix(quoted, "'") || !strings.HasSuffix(quoted, "'") {
 			t.Fatalf("quoted %q = %q, want surrounding single quotes", value, quoted)
 		}
-		// Every quote in the body must be part of a doubled pair.
-		body := quoted[1 : len(quoted)-1]
+		// Every delimiter in the body must be part of a doubled pair, for any of
+		// the quote characters PowerShell accepts, otherwise the literal could be
+		// closed early.
+		body := []rune(quoted[1 : len(quoted)-1])
 		for i := 0; i < len(body); i++ {
-			if body[i] != '\'' {
+			if !isPowerShellSingleQuote(body[i]) {
 				continue
 			}
-			if i+1 >= len(body) || body[i+1] != '\'' {
+			if i+1 >= len(body) || body[i+1] != body[i] {
 				t.Fatalf("quoted %q = %q has an unpaired quote at %d", value, quoted, i)
 			}
 			i++

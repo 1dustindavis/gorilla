@@ -282,7 +282,7 @@ func runInstall(item catalog.Item, absFile string, runner commandRunner) (string
 	} else if item.Installer.Type == "msix" {
 		gorillalog.Info("Installing msix for", item.DisplayName)
 		installCmd = commandPs1
-		psCommand := fmt.Sprintf("Add-AppxProvisionedPackage -Online -PackagePath '%s' -SkipLicense", absFile)
+		psCommand := fmt.Sprintf("Add-AppxProvisionedPackage -Online -PackagePath %s -SkipLicense", subprocess.PowerShellSingleQuote(absFile))
 		if len(item.Installer.Arguments) > 0 {
 			psCommand += " " + strings.Join(item.Installer.Arguments, " ")
 		}
@@ -334,9 +334,10 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 			gorillalog.Warn(msg)
 			return msg, executionError{code: "invalid_uninstall_definition", message: msg}
 		}
+		quotedAppxName := subprocess.PowerShellSingleQuote(item.Check.Appx.Name)
 		removeCmd := fmt.Sprintf(
-			"$pkg = Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq '%s' }; if ($pkg) { Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName }; Get-AppxPackage -Name '%s' -AllUsers | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue",
-			item.Check.Appx.Name, item.Check.Appx.Name,
+			"$pkg = Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq %s }; if ($pkg) { Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName }; Get-AppxPackage -Name %s -AllUsers | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue",
+			quotedAppxName, quotedAppxName,
 		)
 		uninstallCmd := commandPs1
 		uninstallArgs := subprocess.PowerShellCommandArguments(removeCmd)

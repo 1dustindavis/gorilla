@@ -77,6 +77,9 @@ func runCMD(command string, arguments []string) (subprocess.Result, error) {
 
 func runCMDInDir(command string, arguments []string, dir string) (subprocess.Result, error) {
 	cmd := execCommand(command, arguments...)
+	if command == commandMsi {
+		quoteMSIProperties(cmd)
+	}
 	cmd.Dir = dir
 	gorillalog.Debug("command:", command, arguments)
 	gorillalog.Debug("Command Output:")

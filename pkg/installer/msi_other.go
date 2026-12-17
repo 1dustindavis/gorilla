@@ -2,7 +2,12 @@
 
 package installer
 
-import "errors"
+import (
+	"errors"
+	"os/exec"
+)
+
+func quoteMSIProperties(*exec.Cmd) {}
 
 func relatedMSIProducts(string) ([]string, error) {
 	return nil, errors.New("MSI lookup requires Windows")

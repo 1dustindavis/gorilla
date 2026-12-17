@@ -4,7 +4,11 @@ package installer
 
 import (
 	"fmt"
+	"os/exec"
+	"regexp"
 	"runtime"
+	"strings"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -15,6 +19,26 @@ var (
 	enumRelatedProducts = msiDLL.NewProc("MsiEnumRelatedProductsW")
 	getProductInfoEx    = msiDLL.NewProc("MsiGetProductInfoExW")
 )
+
+var msiPropertyName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*$`)
+
+// msiexec expects NAME="a b". Go's default Windows quoting produces "NAME=a b".
+// Keep normal escaping for the executable, package path and switches.
+func quoteMSIProperties(cmd *exec.Cmd) {
+	args := make([]string, len(cmd.Args))
+	for i, arg := range cmd.Args {
+		name, value, ok := strings.Cut(arg, "=")
+		if ok && msiPropertyName.MatchString(name) && (value == "" || strings.ContainsAny(value, " \t\"")) {
+			args[i] = name + `="` + strings.ReplaceAll(value, `"`, `""`) + `"`
+		} else {
+			args[i] = syscall.EscapeArg(arg)
+		}
+	}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CmdLine = strings.Join(args, " ")
+}
 
 func relatedMSIProducts(upgradeCode string) ([]string, error) {
 	upgrade, err := windows.UTF16PtrFromString(upgradeCode)

@@ -19,7 +19,7 @@ ExampleApp:
     location: packages/example-app-1.2.3.msi
     hash: <sha256>
     arguments:
-      - /L=1033
+      - 'INSTALLDIR=C:\Program Files\Example App'
 ```
 
 See [the complete example catalog](../examples/example_catalog.yaml).
@@ -115,6 +115,8 @@ check:
 - `arguments`: Optional arguments for MSI, EXE, or MSIX installation and EXE removal.
 - `additional_files`: [Files the installer or uninstaller needs](#additional-files).
 - `package_id`: Optional Chocolatey package ID for `nupkg`; setting it avoids ambiguous automatic detection.
+
+Pass each MSI property as one `NAME=value` argument, even when the value contains spaces. Gorilla adds the Windows Installer quotes. Use YAML single quotes around the entire argument to preserve backslashes.
 
 For MSIX removal, set `uninstaller.type: msix`. No uninstaller `location` or `hash` is needed; Gorilla uses `check.appx.name` to remove the provisioned package and per-user registrations.
 

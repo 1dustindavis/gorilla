@@ -121,6 +121,7 @@ ExampleApp:
     hash: 9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c
     arguments:
       - TRANSFORMS=site.mst
+      - 'INSTALLDIR=C:\Program Files\Example App'
     additional_files:
       - location: packages/example/1.2.3/site.mst
         hash: aa214ea38326805d95661c3ad1643cc07f88e2bae0438ac0448a66d93335ca6e

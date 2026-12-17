@@ -218,7 +218,7 @@ function Build-Msi {
     <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" />
     <MajorUpgrade DowngradeErrorMessage="A newer version is already installed." />
     <Condition Message="Gorilla did not pass the expected MSI properties.">
-      Installed OR (GORILLA_TEST_PATH = "C:\Program Files (x86)\Example App"
+      Installed OR (GORILLA_TEST_PATH = "C:\Program Files (x86)\Example App\"
         AND GORILLA_TEST_MODE = "silent"
         AND GORILLA_TEST_LABEL = "site=Example Office")
     </Condition>
@@ -447,7 +447,7 @@ $(Build-CheckScript -Path $msiMarker -Target "1.0.0" | ForEach-Object { "      $
     location: packages/msi/gorilla-it-msi-1.0.0.msi
     hash: $hashMsiV1
     arguments:
-      - 'GORILLA_TEST_PATH=C:\Program Files (x86)\Example App'
+      - 'GORILLA_TEST_PATH=C:\Program Files (x86)\Example App\'
       - 'GORILLA_TEST_MODE=silent'
       - 'GORILLA_TEST_LABEL=site=Example Office'
   uninstaller:
@@ -466,7 +466,7 @@ $(Build-CheckScript -Path $msiMarker -Target "2.0.0" | ForEach-Object { "      $
     location: packages/msi/gorilla-it-msi-2.0.0.msi
     hash: $hashMsiV2
     arguments:
-      - 'GORILLA_TEST_PATH=C:\Program Files (x86)\Example App'
+      - 'GORILLA_TEST_PATH=C:\Program Files (x86)\Example App\'
       - 'GORILLA_TEST_MODE=silent'
       - 'GORILLA_TEST_LABEL=site=Example Office'
     additional_files:

@@ -30,6 +30,8 @@ public sealed class ShellHeaderTests
                 shell.Refresh();
                 var notice = session.WaitFor(() => ById(session, "RestartRequiredText"));
                 Assert.Equal("Restart required", notice.Name);
+                var description = session.WaitFor(() => ById(session, "RestartRequiredDescription"));
+                Assert.Equal("Restart Windows to finish applying changes to managed software.", description.Name);
                 shell.WaitForRefreshComplete();
                 session.CaptureCheckpoint("restart-required-catalog");
 

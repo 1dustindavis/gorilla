@@ -220,16 +220,21 @@
                 FontFamily="{ThemeResource SymbolThemeFontFamily}"
                 Foreground="{ThemeResource RestartAccent}"
                 AutomationProperties.AccessibilityView="Raw" />
-            <TextBlock
-                Grid.Column="1"
-                Text="Restart required"
-                FontSize="16"
-                FontWeight="SemiBold"
-                VerticalAlignment="Center"
-                TextWrapping="Wrap"
-                controls:LiveRegionAnnouncer.IsEnabled="True"
-                AutomationProperties.AutomationId="RestartRequiredText"
-                AutomationProperties.LiveSetting="Polite" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                <TextBlock
+                    Text="Restart required"
+                    FontSize="16"
+                    FontWeight="SemiBold"
+                    TextWrapping="Wrap"
+                    controls:LiveRegionAnnouncer.IsEnabled="True"
+                    AutomationProperties.AutomationId="RestartRequiredText"
+                    AutomationProperties.LiveSetting="Polite" />
+                <TextBlock
+                    Text="Restart Windows to finish applying changes to managed software."
+                    FontSize="13"
+                    TextWrapping="Wrap"
+                    AutomationProperties.AutomationId="RestartRequiredDescription" />
+            </StackPanel>
             <Button
                 x:Name="RestartButton"
                 Grid.Column="2"

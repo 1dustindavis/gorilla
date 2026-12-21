@@ -260,6 +260,7 @@ public sealed class ActivityTests
         var originalCatalog = File.ReadAllText(catalogPath);
         var originalHash = Sha256(installScriptPath);
         string failedOperationId = string.Empty;
+        var operationMayBeActive = false;
 
         try
         {
@@ -284,7 +285,9 @@ public sealed class ActivityTests
 
                     shell.Refresh();
                     shell.WaitForRefreshComplete(TimeSpan.FromSeconds(30));
-                    home.EnabledInstallButton(SlowFixtureItemName).Invoke();
+                    var install = home.EnabledInstallButton(SlowFixtureItemName);
+                    operationMayBeActive = true;
+                    install.Invoke();
                     home.WaitForTerminalFeedbackContaining(SlowFixtureItemName, "exit status 9", TimeSpan.FromSeconds(60));
 
                     var activity = ActivityPageDriver.OpenFromCatalog(first);
@@ -292,6 +295,7 @@ public sealed class ActivityTests
                     failedOperationId = ActivityPageDriver.OperationId(failedEntry);
                     Assert.False(string.IsNullOrWhiteSpace(failedOperationId));
                     activity.WaitForOperationState(failedOperationId, "Failed", TimeSpan.FromSeconds(30));
+                    operationMayBeActive = false;
                     Assert.Equal("Installation failed", activity.FailureTitle(failedOperationId));
                     Assert.True(activity.HasRetryButton(failedOperationId));
 
@@ -363,7 +367,9 @@ public sealed class ActivityTests
                 Assert.True(activity.HasRetryButton(failedOperationId));
 
                 var existingOperationIds = SlowInstallFixture.RetainedOperationIds();
-                activity.RetryButton(failedOperationId).Invoke();
+                var retry = activity.RetryButton(failedOperationId);
+                operationMayBeActive = true;
+                retry.Invoke();
 
                 var retryOperationId = activity.WaitForNewOperationId(
                     "Slow Install Fixture",
@@ -380,6 +386,7 @@ public sealed class ActivityTests
                 // realizes the new Activity row. The durable contract is a distinct
                 // new Install operation that reaches terminal success.
                 activity.WaitForOperationState(retryOperationId, "Succeeded", TimeSpan.FromSeconds(60));
+                operationMayBeActive = false;
                 Assert.Equal("Failed", activity.StateText(failedOperationId));
                 Assert.Equal(1, activity.CountEntries(failedOperationId));
                 Assert.Equal(1, activity.CountEntries(retryOperationId));
@@ -398,7 +405,9 @@ public sealed class ActivityTests
 
                 home = new HomePageDriver(second);
                 home.WaitForItemStatus(SlowFixtureItemName, "Installed", TimeSpan.FromSeconds(30));
-                home.EnabledRemoveButton(SlowFixtureItemName).Invoke();
+                var remove = home.EnabledRemoveButton(SlowFixtureItemName);
+                operationMayBeActive = true;
+                remove.Invoke();
                 second.WaitUntil(() => !File.Exists(slowMarkerPath), TimeSpan.FromSeconds(30));
                 home.WaitForItemStatus(SlowFixtureItemName, "Not installed", TimeSpan.FromSeconds(30));
                 second.CaptureCheckpoint("retry-success-new-operation", includeAutomationTree: true);
@@ -409,7 +418,7 @@ public sealed class ActivityTests
                 throw;
             }
         }
-        catch (Exception failure)
+        catch (Exception failure) when (operationMayBeActive)
         {
             // An install can outlive a failed UI assertion. Leave its real marker
             // for the next setup to remove through the UI.

@@ -31,7 +31,7 @@ See [the complete example catalog](../examples/example_catalog.yaml).
 - `description`: Optional plain-text, concise human-readable description.
 - `icon`: Optional repository-relative PNG path used by App Catalog. Square 256×256 artwork is recommended. Other PNG dimensions are supported and are scaled proportionally without cropping.
 - `version`: Desired application version.
-- `supported_architectures`: Optional [native architecture allowlist](#supported-architectures).
+- `supported_architectures`: [Which devices can run this item](#supported-architectures).
 - `dependencies`: Item names that must be processed first.
 - `check`: One status-check definition.
 - `installer`: Installation metadata.
@@ -42,25 +42,17 @@ See [the complete example catalog](../examples/example_catalog.yaml).
 
 ## Supported architectures
 
-Omit `supported_architectures` to allow all devices. Otherwise, list one or
-more distinct values from `amd64`, `arm64` and `x86`. The builder checks
-the list and preserves it regardless of the builder's own architecture.
+Leave out `supported_architectures` to allow all devices. To limit an item,
+list one or more of `amd64`, `arm64` and `x86`. Gorilla checks the device’s
+native architecture separately from [manifest conditions](manifests.md).
 
-This restriction applies independently of [manifest conditions](manifests.md).
-Gorilla checks the native machine architecture after selecting the first
-actionable catalog definition. It never falls back to another catalog on a
-mismatch. List emulated configurations explicitly if you support them.
-This check cannot determine the architecture of an installed application.
+If the architecture is unknown or isn’t listed, Gorilla hides the item in
+App Catalog and skips installs, updates and removals. Installs that need
+a skipped dependency fail.
 
-When the architecture is unknown or outside the list, Gorilla hides the item
-from App Catalog and skips detection, install, update and removal. Managed
-runs report `skipped` with `unsupported_architecture`. An install requiring
-a skipped dependency fails. A targeted App Catalog request that becomes
-ineligible records the same code on the run before starting an item. Changing the list never triggers removal.
-
-Upgrade the builder and clients before relying on this field. Older builders
-can drop it and older clients ignore it. Use distinct item names for separate
-architecture builds. Catalog selection does not choose between variants.
+Use separate item names for different builds. Gorilla won’t try another
+catalog for a match. Upgrade both the builder and clients before relying
+on this setting. Older builders can drop it and older clients ignore it.
 
 ## Status checks
 

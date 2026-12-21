@@ -5,6 +5,7 @@ A catalog maps unique item names to installation, removal, and status-check meta
 ```yaml
 ExampleApp:
   display_name: Example App
+  supported_architectures: [amd64, arm64]
   description: A short plain-text description of the application.
   icon: icons/example-app.png
   version: 1.2.3
@@ -30,6 +31,7 @@ See [the complete example catalog](../examples/example_catalog.yaml).
 - `description`: Optional plain-text, concise human-readable description.
 - `icon`: Optional repository-relative PNG path used by App Catalog. Square 256×256 artwork is recommended. Other PNG dimensions are supported and are scaled proportionally without cropping.
 - `version`: Desired application version.
+- `supported_architectures`: Optional [native architecture allowlist](#supported-architectures).
 - `dependencies`: Item names that must be processed first.
 - `check`: One status-check definition.
 - `installer`: Installation metadata.
@@ -37,6 +39,26 @@ See [the complete example catalog](../examples/example_catalog.yaml).
 - `preinstall_script`: PowerShell run before installation. A nonzero exit stops the install.
 - `postinstall_script`: PowerShell run after a successful installation. A nonzero exit is reported as an error.
 - `preinstall_script_file`, `postinstall_script_file`: [PowerShell files](#script) for the same steps.
+
+## Supported architectures
+
+Omit `supported_architectures` to allow all devices. Otherwise, list one or
+more distinct values from `amd64`, `arm64` and `x86`. The builder checks
+the list and preserves it regardless of the builder's own architecture.
+
+This restriction applies independently of [manifest conditions](manifests.md).
+Gorilla checks the native machine architecture after selecting the first
+actionable catalog definition. It never falls back to another catalog on a
+mismatch. List emulated configurations explicitly if you support them.
+This check cannot determine the architecture of an installed application.
+
+When the architecture is unknown or outside the list, Gorilla hides the item
+from App Catalog and skips detection, install, update and removal. Managed
+runs report `skipped` with `unsupported_architecture`. An install requiring
+a skipped dependency fails. Changing the list never triggers removal.
+
+Upgrade the builder and clients before relying on this field. Older builders
+can drop it and older clients ignore it.
 
 ## Status checks
 

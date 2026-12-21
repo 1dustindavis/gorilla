@@ -110,6 +110,15 @@ type ItemResult struct {
 
 var installerInstallResult = installer.InstallResult
 
+func skipArchitecture(name, action string, item catalog.Item) ItemResult {
+	message := fmt.Sprintf("Skipping %s of %q: requires native architecture %v", action, name, item.SupportedArchitectures)
+	gorillalog.Info(message)
+	return ItemResult{ItemName: name, Item: &item, Result: installer.Result{
+		ItemName: name, Action: action, Outcome: installer.OutcomeSkipped,
+		ErrorCode: "unsupported_architecture", Message: message,
+	}}
+}
+
 // InstallResults executes each requested item and its transitive dependencies
 // once, in dependency-first order. A parent is not executed when a dependency
 // cannot be resolved or fails.
@@ -128,6 +137,13 @@ func InstallResults(installs []string, catalogsMap map[int]map[string]catalog.It
 		}
 
 		item, ok := firstItem(itemName, catalogsMap)
+		if ok && !item.Compatible() {
+			skip := skipArchitecture(itemName, "install", item)
+			results = append(results, skip)
+			completed[itemName] = skip.Result
+			state[itemName] = visitDone
+			return skip.Result
+		}
 		if !ok || item.Installer.Type == "" || item.Installer.Location == "" {
 			result := installer.Result{ItemName: itemName, Action: "install", Outcome: installer.OutcomeFailed, ErrorCode: "invalid_dependency", Message: "Catalog item has no valid installer"}
 			results = append(results, ItemResult{ItemName: itemName, Result: result})
@@ -142,7 +158,7 @@ func InstallResults(installs []string, catalogsMap map[int]map[string]catalog.It
 			if dependencyResult.Restart == installer.RestartInitiated {
 				return dependencyResult
 			}
-			if dependencyResult.Outcome == installer.OutcomeFailed {
+			if dependencyResult.Outcome == installer.OutcomeFailed || dependencyResult.Outcome == installer.OutcomeSkipped {
 				errorCode := "dependency_failed"
 				if dependencyResult.ErrorCode == "dependency_cycle" {
 					errorCode = "dependency_cycle"
@@ -204,6 +220,10 @@ func actionResults(items []string, action string, catalogsMap map[int]map[string
 	results := make([]ItemResult, 0, len(items))
 	for _, itemName := range items {
 		item, ok := firstItem(itemName, catalogsMap)
+		if ok && !item.Compatible() {
+			results = append(results, skipArchitecture(itemName, action, item))
+			continue
+		}
 		if !ok || !actionableFor(item, action) {
 			results = append(results, ItemResult{
 				ItemName: itemName,

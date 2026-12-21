@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
+	"github.com/1dustindavis/gorilla/pkg/facts"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -219,5 +221,27 @@ func TestItemIconIsOptional(t *testing.T) {
 	}
 	if got := withoutIcon["Example"].Icon; got != "" {
 		t.Fatalf("icon = %q, want empty value for omitted metadata", got)
+	}
+}
+
+func TestSupportedArchitectures(t *testing.T) {
+	if !(Item{}).Compatible() {
+		t.Fatal("omitted field restricted an existing item")
+	}
+	for _, arches := range [][]string{{}, {"amd64", "amd64"}, {"unknown"}, {"x64"}, {"amd64", "typo"}} {
+		item := Item{SupportedArchitectures: arches}
+		if item.ValidateArchitectures() == nil || item.Compatible() {
+			t.Errorf("accepted invalid list %v", arches)
+		}
+	}
+	arch, err := facts.NativeArchitecture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, arches := range [][]string{{"amd64"}, {"arm64"}, {"x86"}, {"amd64", "arm64", "x86"}} {
+		item := Item{SupportedArchitectures: arches}
+		if item.ValidateArchitectures() != nil || item.Compatible() != slices.Contains(arches, arch) {
+			t.Errorf("unexpected compatibility for %v on %s", arches, arch)
+		}
 	}
 }

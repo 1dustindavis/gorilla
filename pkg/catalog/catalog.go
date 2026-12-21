@@ -9,12 +9,15 @@ import (
 
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
+	"github.com/1dustindavis/gorilla/pkg/facts"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	"go.yaml.in/yaml/v4"
 )
 
 // Item contains an individual entry from the catalog
 type Item struct {
+	SupportedArchitectures []string `yaml:"supported_architectures,omitempty" json:"supported_architectures,omitempty"`
+
 	Dependencies   []string      `yaml:"dependencies"`
 	DisplayName    string        `yaml:"display_name"`
 	Description    string        `yaml:"description,omitempty" json:"description,omitempty"`
@@ -28,6 +31,34 @@ type Item struct {
 	PostScript     string        `yaml:"postinstall_script"`
 	PreScriptFile  *FileRef      `yaml:"preinstall_script_file,omitempty" json:",omitempty"`
 	PostScriptFile *FileRef      `yaml:"postinstall_script_file,omitempty" json:",omitempty"`
+}
+
+// ValidateArchitectures uses the same native machine names as manifest facts.
+func (item Item) ValidateArchitectures() error {
+	arches := item.SupportedArchitectures
+	if arches != nil && len(arches) == 0 {
+		return errors.New("supported_architectures must be nonempty or omitted")
+	}
+	for i, arch := range arches {
+		switch arch {
+		case "amd64", "arm64", "x86":
+		default:
+			return fmt.Errorf("invalid supported_architectures entry %q", arch)
+		}
+		if slices.Contains(arches[:i], arch) {
+			return fmt.Errorf("duplicate supported_architectures entry %q", arch)
+		}
+	}
+	return nil
+}
+
+// Compatible checks the selected definition without looking at lower-priority catalogs.
+func (item Item) Compatible() bool {
+	if item.SupportedArchitectures == nil {
+		return true
+	}
+	arch, err := facts.NativeArchitecture()
+	return err == nil && item.ValidateArchitectures() == nil && slices.Contains(item.SupportedArchitectures, arch)
 }
 
 // InstallerItem holds information about how to install a catalog item

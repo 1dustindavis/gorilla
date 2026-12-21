@@ -12,6 +12,24 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
+// NativeArchitecture reports the machine architecture even under emulation.
+func NativeArchitecture() (string, error) {
+	var process, native uint16
+	if err := windows.IsWow64Process2(windows.CurrentProcess(), &process, &native); err != nil {
+		return "unknown", err
+	}
+	switch native {
+	case 0x8664:
+		return "amd64", nil
+	case 0xaa64:
+		return "arm64", nil
+	case 0x14c:
+		return "x86", nil
+	default:
+		return "unknown", nil
+	}
+}
+
 func platform(s *Snapshot) error {
 	v := windows.RtlGetVersion()
 	s.OS = OS{
@@ -30,14 +48,10 @@ func platform(s *Snapshot) error {
 	if edition := map[uint32]string{4: "Enterprise", 27: "EnterpriseN", 48: "Professional", 49: "ProfessionalN", 101: "Home", 100: "HomeSingleLanguage", 121: "Education", 122: "EducationN", 125: "EnterpriseS", 7: "ServerStandard", 8: "ServerDatacenter", 161: "ProfessionalWorkstation"}[sku]; edition != "" {
 		s.OS.Edition = edition
 	}
-	var process, native uint16
-	if err := windows.IsWow64Process2(windows.CurrentProcess(), &process, &native); err != nil {
-		return err
-	}
 	h := &s.Hardware
-	h.Architecture = map[uint16]string{0x8664: "amd64", 0xaa64: "arm64", 0x14c: "x86"}[native]
-	if h.Architecture == "" {
-		h.Architecture = "unknown"
+	h.Architecture, err = NativeArchitecture()
+	if err != nil {
+		return err
 	}
 	var mem struct {
 		Length, Load uint32

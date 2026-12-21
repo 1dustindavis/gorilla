@@ -158,6 +158,9 @@ func getOptionalItemDetailsFromPrepared(input optionalCatalogProjectionInput) ([
 			policy.Selection = appcatalog.KeepInstalled
 		}
 		resolved := resolveCatalogItem(name, catalogs, cfg.Catalogs)
+		if resolved.found && !resolved.item.Compatible() {
+			continue
+		}
 		if !resolved.found {
 			observation := appcatalog.Observation{
 				State:              appcatalog.Unknown,
@@ -325,7 +328,7 @@ func requiredDependencies(requiredInstalls map[string]int, selection manifest.It
 		}
 		visiting[name] = true
 		resolved := resolveCatalogItem(name, catalogs, catalogNames)
-		if resolved.found {
+		if resolved.found && resolved.item.Compatible() {
 			for _, dependency := range resolved.item.Dependencies {
 				if dependency != root {
 					dependencies[dependency] = true
@@ -361,7 +364,7 @@ func dependenciesFeasible(root string, catalogs map[int]map[string]catalog.Item,
 			return false
 		}
 		item, _, found := process.ResolveItem(name, catalogs)
-		if !found || (dependency && (item.Installer.Type == "" || item.Installer.Location == "")) {
+		if !found || !item.Compatible() || (dependency && (item.Installer.Type == "" || item.Installer.Location == "")) {
 			return false
 		}
 		states[name] = visiting

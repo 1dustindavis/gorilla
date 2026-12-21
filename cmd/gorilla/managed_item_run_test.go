@@ -457,3 +457,16 @@ func TestManagedRunStopsAfterDependencyInitiatesRestart(t *testing.T) {
 		t.Fatalf("targeted install error=%v", err)
 	}
 }
+
+func TestTargetedRunRechecksArchitecture(t *testing.T) {
+	withManagedExecutionHooks(t)
+	catalogGetFunc = func(config.Configuration) (map[int]map[string]catalog.Item, error) {
+		exe := catalog.InstallerItem{Type: "exe", Location: "setup.exe"}
+		return map[int]map[string]catalog.Item{1: {"AppB": {Installer: exe, Uninstaller: exe, SupportedArchitectures: []string{"unknown"}}}}, nil
+	}
+	for _, action := range []string{"InstallItem", "RemoveItem"} {
+		if _, err := managedItemRun(targetedTestConfig(t), "AppB", action); !errors.Is(err, managed.ErrIneligible) {
+			t.Errorf("%s: %v", action, err)
+		}
+	}
+}

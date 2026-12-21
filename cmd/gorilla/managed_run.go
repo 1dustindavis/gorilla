@@ -220,6 +220,10 @@ func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAct
 		gorillalog.Info("Done!")
 	}()
 
+	if item, _, found := process.ResolveItem(requestedItem, ctx.Catalogs); found && !item.Compatible() {
+		runReport.RunErrorCode = "unsupported_architecture"
+		return managedrun.ItemRunResult{}, managedrun.ErrIneligible
+	}
 	switch requestedAction {
 	case "InstallItem":
 		if !manifest.Eligible(ctx.Manifests, requestedItem, false) {

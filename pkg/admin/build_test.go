@@ -269,3 +269,21 @@ check:
 		t.Errorf("ordered file checks after build = %#v", files)
 	}
 }
+
+func TestBuildCatalogsSupportedArchitectures(t *testing.T) {
+	repo := t.TempDir()
+	record := "item_name: Editor\ncatalog: base\nversion: 1.0\nsupported_architectures: "
+	writePackageInfo(t, repo, "editor.yaml", record+"[amd64, arm64]\n")
+	if _, err := BuildCatalogs(repo); err != nil {
+		t.Fatal(err)
+	}
+	if got := readCatalog(t, repo, "base")["Editor"].SupportedArchitectures; strings.Join(got, ",") != "amd64,arm64" {
+		t.Fatalf("unexpected architectures %v", got)
+	}
+	for _, value := range []string{"[]", "[amd64, amd64]", "[x64]"} {
+		writePackageInfo(t, repo, "editor.yaml", record+value+"\n")
+		if _, err := BuildCatalogs(repo); err == nil || !strings.Contains(err.Error(), "supported_architectures") {
+			t.Errorf("build with %s: %v", value, err)
+		}
+	}
+}

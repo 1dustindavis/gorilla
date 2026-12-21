@@ -1,6 +1,7 @@
 ---
 GoogleChrome:
   display_name: Google Chrome
+  supported_architectures: [amd64]
   check:
     registry:
       name: Google Chrome

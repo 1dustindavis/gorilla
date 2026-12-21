@@ -6,6 +6,7 @@ public static class ProtocolConstants
 
     public static class Operation
     {
+        public const string GetExecutionStatus = "GetExecutionStatus";
         public const string ListOptionalInstalls = "ListOptionalInstalls";
         public const string InstallItem = "InstallItem";
         public const string RemoveItem = "RemoveItem";
@@ -15,6 +16,7 @@ public static class ProtocolConstants
 
     public static readonly ISet<string> AllOperations = new HashSet<string>(StringComparer.Ordinal)
     {
+        Operation.GetExecutionStatus,
         Operation.ListOptionalInstalls,
         Operation.InstallItem,
         Operation.RemoveItem,

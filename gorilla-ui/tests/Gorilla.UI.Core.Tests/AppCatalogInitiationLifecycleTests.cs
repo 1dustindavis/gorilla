@@ -14,6 +14,36 @@ public sealed class AppCatalogInitiationLifecycleTests
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-10-02T06:30:00Z");
 
     [Fact]
+    public async Task Restart_RequiresFreshIdleStatusEvenWithEmptyActivity()
+    {
+        var busy = true;
+        var client = new FakeClient { ExecutionBusy = _ => Task.FromResult(busy) };
+        var viewModel = CreateViewModel(client);
+        var launches = 0;
+        Task Restart()
+        {
+            launches++;
+            return Task.CompletedTask;
+        }
+
+        Assert.Empty(viewModel.ActivityItems);
+        Assert.False(await viewModel.TryRestartAsync(Restart, CancellationToken.None));
+        Assert.Equal(0, launches);
+        busy = false;
+        Assert.True(await viewModel.TryRestartAsync(Restart, CancellationToken.None));
+        Assert.Equal(1, launches);
+    }
+
+    [Fact]
+    public async Task Restart_UnavailableServiceNeverLaunchesRestart()
+    {
+        var client = new FakeClient { ExecutionBusy = _ => throw new IOException("offline") };
+        var viewModel = CreateViewModel(client);
+        await Assert.ThrowsAsync<IOException>(() => viewModel.TryRestartAsync(
+            () => throw new InvalidOperationException("Unexpected restart"), CancellationToken.None));
+    }
+
+    [Fact]
     public async Task InstallAsync_ShowsPreparingBeforeAdmissionCompletes()
     {
         var admissionEntered = NewSignal();
@@ -173,6 +203,8 @@ public sealed class AppCatalogInitiationLifecycleTests
         Assert.Equal(AppCatalog.Action.Install, canonical.InitiatingAction);
         Assert.True(canonical.IsBusy);
         Assert.Equal("Preparing…", canonical.CardPresentation.OperationText);
+        Assert.False(await viewModel.TryRestartAsync(
+            () => throw new InvalidOperationException("Unexpected restart"), CancellationToken.None));
 
         releaseAdmission.TrySetResult(new OperationAccepted("op-1", false, Now));
         await task;
@@ -237,6 +269,9 @@ public sealed class AppCatalogInitiationLifecycleTests
 
     private sealed class FakeClient : IGorillaServiceClient
     {
+        public Func<CancellationToken, Task<bool>> ExecutionBusy { get; init; } = _ => Task.FromResult(false);
+        public Task<bool> IsExecutionBusyAsync(CancellationToken cancellationToken) => ExecutionBusy(cancellationToken);
+
         public Func<bool, CancellationToken, Task<OptionalInstallsSnapshotResult>> ListAsync { get; init; } =
             (_, _) => Task.FromResult(SnapshotTestData.Idle([], Now));
         public Func<string, CancellationToken, Task<OperationAccepted>> InstallAsync { get; init; } =

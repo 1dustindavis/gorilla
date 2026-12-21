@@ -139,6 +139,8 @@ func makeRequestEnvelope(cmd Command) (serviceEnvelope[any], error) {
 	}
 
 	switch cmd.Action {
+	case actionGetExecutionStatus:
+		envelope.Payload = struct{}{}
 	case actionListOptionalInstalls:
 		envelope.Payload = listOptionalInstallsRequest{}
 	case actionInstallItem:
@@ -167,6 +169,16 @@ func mapEnvelopeToCommandResponse(raw serviceEnvelope[json.RawMessage]) (Command
 	resp := CommandResponse{Status: "ok", OperationID: raw.OperationID}
 
 	switch raw.Operation {
+	case actionGetExecutionStatus:
+		payload, err := decodeEnvelopePayload[executionStatusResponse](raw.Payload)
+		if err != nil || payload.Busy == nil {
+			return CommandResponse{}, errors.New("invalid GetExecutionStatus response")
+		}
+		resp.Message = "idle"
+		if *payload.Busy {
+			resp.Message = "busy"
+		}
+		return resp, nil
 	case actionListOptionalInstalls:
 		payload, err := decodeEnvelopePayload[listOptionalInstallsResponse](raw.Payload)
 		if err != nil {

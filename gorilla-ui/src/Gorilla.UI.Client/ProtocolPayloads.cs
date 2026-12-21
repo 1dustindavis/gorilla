@@ -2,6 +2,10 @@ using System.Text.Json.Serialization;
 
 namespace Gorilla.UI.Client;
 
+public sealed record GetExecutionStatusRequest();
+
+public sealed record GetExecutionStatusResponse([property: JsonRequired] bool Busy);
+
 public sealed record ListOptionalInstallsRequest(bool Refresh);
 
 public sealed record ListOptionalInstallsResponse(

@@ -161,6 +161,22 @@ public sealed partial class HomeViewModel : INotifyPropertyChanged
         }
     }
 
+    public async Task<bool> TryRestartAsync(Func<Task> restart, CancellationToken cancellationToken)
+    {
+        // Scheduled runs never appear in Activity. Check the service on every
+        // confirmation, then catch local requests still waiting for admission.
+        if (await _client.IsExecutionBusyAsync(cancellationToken) ||
+            ActivityItems.Any(item => item.IsActive) ||
+            _catalogItems.Values.Any(item => item.IsBusy))
+        {
+            return false;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        await restart();
+        return true;
+    }
+
     public async Task InstallAsync(UiOptionalInstallItem item, CancellationToken cancellationToken)
     {
         item.TransientFeedback = null;

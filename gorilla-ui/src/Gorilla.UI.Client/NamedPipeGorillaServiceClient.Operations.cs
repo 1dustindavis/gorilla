@@ -2,6 +2,15 @@ namespace Gorilla.UI.Client;
 
 public sealed partial class NamedPipeGorillaServiceClient
 {
+    public async Task<bool> IsExecutionBusyAsync(CancellationToken cancellationToken)
+    {
+        var request = CreateRequestEnvelope(
+            ProtocolConstants.Operation.GetExecutionStatus, string.Empty, new GetExecutionStatusRequest());
+        var response = await SendRequestAsync<GetExecutionStatusRequest, GetExecutionStatusResponse>(
+            request, cancellationToken);
+        return response.Payload.Busy;
+    }
+
     public async Task<IReadOnlyList<OperationStatusEvent>> ListOperationsAsync(CancellationToken cancellationToken)
     {
         var requestEnvelope = CreateRequestEnvelope(

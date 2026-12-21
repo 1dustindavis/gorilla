@@ -78,6 +78,9 @@ public sealed record OperationStatusEvent(
 
 public interface IGorillaServiceClient
 {
+    Task<bool> IsExecutionBusyAsync(CancellationToken cancellationToken)
+        => throw new NotSupportedException("Execution status is unavailable.");
+
     Task<OptionalInstallsSnapshotResult> ListOptionalInstallsAsync(
         bool refresh,
         CancellationToken cancellationToken

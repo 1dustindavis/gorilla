@@ -3,7 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Linq;
+using System.Threading.Tasks;
 using Gorilla.UI.App.Services;
 using Gorilla.UI.App.Views;
 using Gorilla.UI.Core.Models;
@@ -189,6 +189,7 @@ namespace Gorilla.UI.App
 
         private async void RestartButton_Click(object sender, RoutedEventArgs e)
         {
+            var cancellationToken = _session.LifetimeToken;
             RestartButton.IsEnabled = false;
             try
             {
@@ -206,44 +207,49 @@ namespace Gorilla.UI.App
                     return;
                 }
 
-                if (_viewModel.ActivityItems.Any(item => item.IsActive))
+                if (!await _viewModel.TryRestartAsync(RequestWindowsRestartAsync, cancellationToken))
                 {
                     await new ContentDialog
                     {
                         XamlRoot = RootFrame.XamlRoot,
-                        Title = "Software changes in progress",
-                        Content = "Wait for the current activity to finish, then try restarting again.",
+                        Title = "Gorilla is busy",
+                        Content = "Wait for Gorilla to finish, then try restarting again.",
                         CloseButtonText = "OK",
                     }.ShowAsync();
-                    return;
                 }
-
-                // Run as the current user. A nonzero timeout would imply forced app closure.
-                using var restart = Process.Start(new ProcessStartInfo(
-                    Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 0 /d p:4:2")
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                });
-                if (restart is null)
-                {
-                    throw new InvalidOperationException("Windows did not start shutdown.exe.");
-                }
-                await restart.WaitForExitAsync();
-                if (restart.ExitCode != 0)
-                {
-                    throw new InvalidOperationException($"shutdown.exe exited with code {restart.ExitCode}.");
-                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
             }
             catch (Exception ex)
             {
                 _viewModel.ReportInfrastructureWarning(
-                    "Couldn't restart this PC. Try restarting from the Windows Start menu.",
+                    "App Catalog couldn't restart this PC. Please try again.",
                     "App Catalog restart request", ex);
             }
             finally
             {
                 RestartButton.IsEnabled = true;
+            }
+        }
+
+        private static async Task RequestWindowsRestartAsync()
+        {
+            // Run as the current user. A nonzero timeout would imply forced app closure.
+            using var restart = Process.Start(new ProcessStartInfo(
+                Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 0 /d p:4:2")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            if (restart is null)
+            {
+                throw new InvalidOperationException("Windows did not start shutdown.exe.");
+            }
+            await restart.WaitForExitAsync();
+            if (restart.ExitCode != 0)
+            {
+                throw new InvalidOperationException($"shutdown.exe exited with code {restart.ExitCode}.");
             }
         }
 

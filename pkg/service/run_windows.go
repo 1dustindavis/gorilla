@@ -666,6 +666,28 @@ func (sr *serviceRunner) handlePipeCommandWithReader(
 		return
 	}
 
+	// A queued check would wait behind the very work it needs to detect.
+	if cmd.Action == actionGetExecutionStatus {
+		busy, err := sr.executionBusy()
+		if err != nil {
+			result = "error"
+			gorillalog.Warn("failed to check execution status:", err)
+			writeErrorEnvelope(file, req.RequestID, req.Operation, "", "status_unavailable", "could not check execution status")
+			return
+		}
+		if err := json.NewEncoder(file).Encode(serviceEnvelope[executionStatusResponse]{
+			Version: pipeProtocolVersion, MessageType: messageTypeResponse,
+			Operation: cmd.Action, RequestID: req.RequestID, TimestampUTC: nowRFC3339UTC(),
+			Payload: executionStatusResponse{Busy: &busy},
+		}); err != nil {
+			result = "error"
+			gorillalog.Warn("failed to write execution status:", err)
+		} else {
+			result = "ok"
+		}
+		return
+	}
+
 	if cmd.Action == actionStreamOperationStatus {
 		if err := sr.writeStreamOperationStatusSequence(file, req, cmd.Items[0]); err != nil {
 			result = "error"
@@ -743,6 +765,28 @@ func (sr *serviceRunner) scheduleRunAfterMutationOwned(ctx context.Context, acti
 	}()
 }
 
+type executionStatusResponse struct {
+	Busy *bool `json:"busy"`
+}
+
+// Probe both service work and standalone runs sharing this app data path.
+// Release ownership before writing to the pipe so a slow reader can't block work.
+func (sr *serviceRunner) executionBusy() (bool, error) {
+	if !sr.execMutex.TryLock() {
+		return true, nil
+	}
+	defer sr.execMutex.Unlock()
+	release, err := sr.acquireExecutionLock(sr.cfg.AppDataPath)
+	if errors.Is(err, executionlock.ErrActive) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	release()
+	return false, nil
+}
+
 func commandFromRequestEnvelope(req serviceEnvelope[json.RawMessage]) (Command, error) {
 	canonicalAction, ok := canonicalizeAction(req.Operation)
 	if !ok {
@@ -751,7 +795,7 @@ func commandFromRequestEnvelope(req serviceEnvelope[json.RawMessage]) (Command, 
 
 	cmd := Command{Action: canonicalAction}
 	switch canonicalAction {
-	case actionListOptionalInstalls:
+	case actionListOptionalInstalls, actionGetExecutionStatus:
 		return cmd, nil
 	case actionInstallItem:
 		payload, err := decodeEnvelopePayload[installItemRequest](req.Payload)

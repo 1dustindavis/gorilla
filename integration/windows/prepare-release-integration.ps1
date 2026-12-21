@@ -109,6 +109,7 @@ $exeInstall = Join-Path $packagesRoot "exe/marker-installer.exe"
 $exeUninstall = Join-Path $packagesRoot "exe/marker-uninstaller.exe"
 New-Item -ItemType Directory -Path (Split-Path -Path $exeInstall -Parent) -Force | Out-Null
 & go build -o $exeInstall $helperGo
+if ($LASTEXITCODE -ne 0) { throw "go failed with exit code $LASTEXITCODE" }
 Copy-Item -LiteralPath $exeInstall -Destination $exeUninstall -Force
 $exeConfig = Join-Path $packagesRoot "exe/version.txt"
 Set-Content -LiteralPath $exeConfig -Value "2.0.0" -NoNewline -Encoding ascii
@@ -175,6 +176,7 @@ function Build-Nupkg {
         Set-Content -LiteralPath (Join-Path $toolsDir "chocolateyInstall.ps1") -NoNewline
 
     & choco pack $nuspecPath --outputdirectory (Join-Path $packagesRoot "nupkg") | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "choco failed with exit code $LASTEXITCODE" }
 }
 
 New-Item -ItemType Directory -Path (Join-Path $packagesRoot "nupkg") -Force | Out-Null
@@ -188,6 +190,7 @@ Write-Host "Creating msi fixtures"
 if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
     Write-Host "Installing WiX toolset for MSI fixture build"
     & choco install wixtoolset -y --no-progress | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "choco failed with exit code $LASTEXITCODE" }
 }
 Require-Command -Name "candle.exe"
 Require-Command -Name "light.exe"
@@ -241,7 +244,9 @@ function Build-Msi {
 
     $wixobj = Join-Path $versionRoot "fixture.wixobj"
     & candle.exe -nologo -out $wixobj $wxs | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "candle.exe failed with exit code $LASTEXITCODE" }
     & light.exe -nologo -out $OutputPath $wixobj | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "light.exe failed with exit code $LASTEXITCODE" }
 }
 
 $msiV1 = Join-Path $packagesRoot "msi/gorilla-it-msi-1.0.0.msi"
@@ -324,6 +329,7 @@ function Build-Msix {
     [IO.File]::WriteAllBytes($stubExe, [byte[]]@())
 
     & $makeAppxExe pack /d $versionRoot /p $OutputPath /nv /o | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "$makeAppxExe failed with exit code $LASTEXITCODE" }
 }
 
 New-Item -ItemType Directory -Path (Join-Path $packagesRoot "msix") -Force | Out-Null
@@ -643,6 +649,7 @@ func main() {
 
 $serverExe = Join-Path $toolsRoot "fixture-server.exe"
 & $goCmd build -o $serverExe $serverGo
+if ($LASTEXITCODE -ne 0) { throw "$goCmd failed with exit code $LASTEXITCODE" }
 
 Write-Host "Prepared fixtures at $repoRoot"
 Write-Host "Prepared fixture server binary at $serverExe"

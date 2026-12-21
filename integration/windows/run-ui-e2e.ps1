@@ -287,8 +287,7 @@ function Copy-PhaseServiceEvidence {
 
 function Invoke-TestPhase {
     param(
-        [Parameter(Mandatory)][string]$Phase,
-        [Parameter(Mandatory)][string]$Filter
+        [Parameter(Mandatory)][string]$Phase
     )
 
     $phaseDirectory = Join-Path $evidenceRoot $Phase
@@ -300,7 +299,7 @@ function Invoke-TestPhase {
         & $uiTestScript `
             -ResultsDirectory $phaseDirectory `
             -ArtifactsDirectory $phaseDirectory `
-            -TestFilter $Filter `
+            -Phase $Phase `
             -ResultPrefix "tests" `
             -SkipBuild
     } finally {
@@ -481,14 +480,14 @@ debug: true
     if ($LASTEXITCODE -ne 0) { throw "Failed to start source-built Gorilla service" }
     Wait-ServiceState -Expected "Running"
 
-    Invoke-TestPhase -Phase "healthy" -Filter "E2EPhase=Healthy|FullyQualifiedName~AppLaunchSmokeTests"
+    Invoke-TestPhase -Phase "healthy"
     Assert-OneTimeRemovalSurvivesScheduledRun
 
     # The unavailable-service workflow deliberately terminates the real service process.
     # This avoids coupling E2E reliability to graceful SCM shutdown while still proving
     # that the UI recovers from the production service boundary disappearing.
     Stop-TestServiceProcess
-    Invoke-TestPhase -Phase "service-unavailable" -Filter "E2EPhase=ServiceUnavailable"
+    Invoke-TestPhase -Phase "service-unavailable"
     Write-Host "UI E2E scenario passed"
 } catch {
     $originalError = $_

@@ -53,6 +53,7 @@ jobs:
           $outDir = "${{ runner.temp }}\gorilla-binary"
           New-Item -Path $outDir -ItemType Directory -Force | Out-Null
           go build -v -o "$outDir\gorilla.exe" ./cmd/gorilla
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "GORILLA_EXE_PATH=$outDir\gorilla.exe" >> $env:GITHUB_ENV
 
       - name: Build test-signed installed product
@@ -60,6 +61,7 @@ jobs:
         shell: pwsh
         run: |
           make build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $certificatePath = "$env:RUNNER_TEMP\gorilla-installed-product.cer"
           $thumbprint = (& integration/windows/initialize-msix-test-certificate.ps1 `
@@ -83,6 +85,7 @@ jobs:
           }
 
           dotnet restore gorilla-ui/src/Gorilla.UI.App/Gorilla.UI.App.csproj
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet build gorilla-ui/src/Gorilla.UI.App/Gorilla.UI.App.csproj `
             --no-restore `
             -c Release `
@@ -108,12 +111,17 @@ jobs:
           "GORILLA_EXE_PATH=$immutableExePath" >> $env:GITHUB_ENV
           "GORILLA_MSIX_PATH=$($msix.FullName)" >> $env:GITHUB_ENV
 
-      - name: Run PR composed released-binary integration
+      - name: Run source installer integration
         if: github.event_name == 'pull_request'
         shell: pwsh
         run: |
           make windows-integration `
             WINDOWS_INTEGRATION_WORK_ROOT="$env:RUNNER_TEMP\gorilla-source-integration"
+
+      - name: Run supplied EXE integration
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
           make release-integration `
             GORILLA_RELEASE_EXE="$env:GORILLA_EXE_PATH" `
             RELEASE_INTEGRATION_WORK_ROOT="$env:RUNNER_TEMP\gorilla-release-integration"

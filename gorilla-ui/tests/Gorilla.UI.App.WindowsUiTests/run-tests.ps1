@@ -4,11 +4,17 @@ param(
     [string]$TestFilter = "",
     [string]$ResultPrefix = "windows-ui-test",
     [string]$AppUserModelId = "",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [ValidateSet("healthy", "service-unavailable")]
+    [string]$Phase
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+if ($Phase -and $TestFilter) {
+    throw "Specify either -Phase or -TestFilter."
+}
 
 function Invoke-DotNet {
     param([Parameter(Mandatory)][string[]]$Arguments)
@@ -63,6 +69,25 @@ if ([string]::IsNullOrWhiteSpace($AppUserModelId)) {
 $env:WINDOWS_UI_TEST_RESULTS_DIR = $ResultsDirectory
 $env:WINDOWS_UI_TEST_ARTIFACTS_DIR = $ArtifactsDirectory
 
+# Both harnesses run the common cases. Only the installed app can exercise
+# packaged relaunch. Leave standalone -TestFilter runs independent of the phases.
+$requiredTests = @()
+if ($Phase -eq "healthy") {
+    $TestFilter = "E2EPhase=Healthy|FullyQualifiedName~AppLaunchSmokeTests"
+    $requiredTests = @(
+        "ActivityTests.CatalogRefreshPreservesActiveOperationAndActivityIdentity"
+        "ActivityTests.FailedInstallRelaunchRetryCreatesNewOperationAndSucceeds"
+        "ActivityTests.UiRelaunchRecoversRetainedOperationWithoutCreatingDuplicateActivity"
+    )
+    if (-not [string]::IsNullOrWhiteSpace($AppUserModelId)) {
+        $TestFilter += "|E2EPhase=InstalledHealthy"
+        $requiredTests += "InstalledProductRelaunchTests.PackagedUiRelaunchRecoversSameServiceOperationWithoutResubmission"
+    }
+} elseif ($Phase -eq "service-unavailable") {
+    $TestFilter = "E2EPhase=ServiceUnavailable"
+    $requiredTests = @("CriticalPathTests.ServiceUnavailableShowsCachedThenNoCacheFailureStatesTruthfully")
+}
+
 $testArgs = @(
     "test", $testProject,
     "-c", "Release",
@@ -77,4 +102,16 @@ if (-not [string]::IsNullOrWhiteSpace($TestFilter)) {
 & dotnet @testArgs
 if ($LASTEXITCODE -ne 0) {
     throw "Windows UI tests failed"
+}
+
+if ($Phase) {
+    # A successful test process can still have selected no tests or skipped a required case.
+    [xml]$trx = Get-Content -LiteralPath (Join-Path $ResultsDirectory "$ResultPrefix.trx") -Raw
+    $passed = @($trx.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']") |
+        ForEach-Object { $_.GetAttribute("testName") })
+    foreach ($test in $requiredTests) {
+        if ($passed -notcontains "Gorilla.UI.App.WindowsUiTests.$test") {
+            throw "Missing passing result for $test in the $Phase phase."
+        }
+    }
 }

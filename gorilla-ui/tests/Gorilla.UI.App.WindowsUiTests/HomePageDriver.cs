@@ -95,6 +95,15 @@ internal sealed class HomePageDriver
     public Button InstallButton(string itemName) => ActionButton(itemName, "Install", "Update", "Keep Installed");
     public Button RemoveButton(string itemName) => ActionButton(itemName, "Remove");
 
+    public Button EnabledInstallButton(string itemName) => EnabledActionButton(itemName, "Install");
+    public Button EnabledRemoveButton(string itemName) => EnabledActionButton(itemName, "Remove");
+
+    private Button EnabledActionButton(string itemName, string label)
+        => _session.WaitFor(() => FindItem(itemName)
+            ?.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
+            .FirstOrDefault(button => SafeName(button) == label && button.IsEnabled)
+            ?.AsButton());
+
     public Button PrimaryActionButton(string itemName)
         => ButtonByAutomationId(itemName, "PrimaryActionButton");
 

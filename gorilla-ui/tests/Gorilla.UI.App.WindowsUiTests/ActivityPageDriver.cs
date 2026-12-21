@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Exceptions;
@@ -170,31 +171,38 @@ internal sealed class ActivityPageDriver
             timeout
         );
 
-    public AutomationElement WaitForNewOperation(
+    public string WaitForNewOperationId(
         string itemName,
         string action,
         IReadOnlySet<string> existingOperationIds,
         TimeSpan? timeout = null
-    ) => FindEntryAcrossVirtualizedList(
-        item =>
-        {
-            var operationId = OperationId(item);
-            if (string.IsNullOrWhiteSpace(operationId)
-                || existingOperationIds.Contains(operationId)
-                || !SafeName(item).Contains(itemName, StringComparison.OrdinalIgnoreCase))
+    )
+    {
+        // Keep the ID read inside the bounded search. WinUI can recycle the
+        // matched container before a caller reads its HelpText a second time.
+        var operationId = string.Empty;
+        FindEntryAcrossVirtualizedList(
+            item =>
             {
-                return false;
-            }
+                operationId = OperationId(item);
+                if (string.IsNullOrWhiteSpace(operationId)
+                    || existingOperationIds.Contains(operationId)
+                    || !SafeName(item).Contains(itemName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
 
-            var actionElement = item.FindFirstDescendant(
-                cf => cf.ByAutomationId($"ActivityAction-{operationId}")
-            );
-            return actionElement is not null
-                && string.Equals(SafeName(actionElement), action, StringComparison.OrdinalIgnoreCase);
-        },
-        $"new {action} Activity operation for '{itemName}'",
-        timeout
-    );
+                var actionElement = item.FindFirstDescendant(
+                    cf => cf.ByAutomationId($"ActivityAction-{operationId}")
+                );
+                return actionElement is not null
+                    && string.Equals(SafeName(actionElement), action, StringComparison.OrdinalIgnoreCase);
+            },
+            $"new {action} Activity operation for '{itemName}'",
+            timeout
+        );
+        return operationId;
+    }
 
     public static string OperationId(AutomationElement entry) => SafeHelpText(entry);
 
@@ -357,6 +365,11 @@ internal sealed class ActivityPageDriver
                         }
                     }
                 }
+            }
+            catch (COMException ex) when (ex.HResult == unchecked((int)0x80040201))
+            {
+                // EVENT_E_ALL_SUBSCRIBERS_FAILED while reading a recycled UIA row.
+                lastError = ex;
             }
             catch (PropertyNotSupportedException ex)
             {

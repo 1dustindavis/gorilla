@@ -35,24 +35,19 @@ public sealed class InstalledProductRelaunchTests
             try
             {
                 var home = new HomePageDriver(first);
-                EnsureSlowFixtureAbsent(first, home, slowMarkerPath);
+                SlowInstallFixture.EnsureAbsent(first, home, slowMarkerPath);
 
-                var beforeActivity = ActivityPageDriver.OpenFromCatalog(first);
-                var existingOperationIds = beforeActivity.OperationIdsForItem(SlowFixtureDisplayName);
-                beforeActivity.GoBack();
-
-                home = new HomePageDriver(first);
+                var existingOperationIds = SlowInstallFixture.RetainedOperationIds();
                 installRequestsBeforeSubmit = CountServiceRequests(serviceLogPath, "InstallItem");
-                home.PrimaryActionButton(SlowFixtureItemName).Invoke();
+                home.EnabledInstallButton(SlowFixtureItemName).Invoke();
 
                 var activity = ActivityPageDriver.OpenFromCatalog(first);
-                var newEntry = activity.WaitForNewOperation(
+                operationId = activity.WaitForNewOperationId(
                     SlowFixtureDisplayName,
                     "Install",
                     existingOperationIds,
                     TimeSpan.FromSeconds(30)
                 );
-                operationId = ActivityPageDriver.OperationId(newEntry);
                 Assert.False(string.IsNullOrWhiteSpace(operationId));
                 activity.WaitForOperationState(operationId, "Installing", TimeSpan.FromSeconds(30));
                 Assert.False(
@@ -177,26 +172,6 @@ public sealed class InstalledProductRelaunchTests
         {
             return 0;
         }
-    }
-
-    private static void EnsureSlowFixtureAbsent(GorillaAppSession session, HomePageDriver home, string slowMarkerPath)
-    {
-        _ = home.WaitForItem(SlowFixtureItemName);
-        if (string.Equals(home.ItemStatus(SlowFixtureItemName), "Installed", StringComparison.OrdinalIgnoreCase))
-        {
-            home.RemoveButton(SlowFixtureItemName).Invoke();
-            session.WaitUntil(() => !File.Exists(slowMarkerPath), TimeSpan.FromSeconds(30));
-            home.WaitForItemStatus(SlowFixtureItemName, "Not installed", TimeSpan.FromSeconds(30));
-        }
-        else
-        {
-            home.WaitForItemStatus(SlowFixtureItemName, "Not installed", TimeSpan.FromSeconds(30));
-        }
-
-        session.WaitUntil(
-            () => home.PrimaryActionButton(SlowFixtureItemName).IsEnabled,
-            TimeSpan.FromSeconds(30)
-        );
     }
 
     private static string RequiredPath(string variableName)

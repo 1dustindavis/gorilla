@@ -68,10 +68,15 @@ Use `-S` or `-servicecmd` to communicate with the running service:
 
 ```powershell
 gorilla.exe -S ListOptionalInstalls
+gorilla.exe -S GetExecutionStatus
 gorilla.exe -S InstallItem:VLC
 gorilla.exe -S RemoveItem:VLC
 gorilla.exe -S StreamOperationStatus:<operationId>
 ```
+
+`GetExecutionStatus` reports `busy` or `idle` immediately for service work and
+standalone Gorilla runs sharing the service's `app_data_path`. If the service
+cannot check the execution lock, the command returns an error.
 
 `InstallItem` and `RemoveItem` report acceptance and an `operationId`; acceptance
 means the service queued the request, not that installation or removal finished.

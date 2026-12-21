@@ -64,7 +64,7 @@ Options:
 -a, -about          displays the version number and other build info
 -V, -version        display the version number
 -s, -service        run Gorilla as a Windows service
--S, -servicecmd     send a command to a running Gorilla service (ListOptionalInstalls|InstallItem:itemName|RemoveItem:itemName|StreamOperationStatus:operationId)
+-S, -servicecmd     send a command to a running Gorilla service (GetExecutionStatus|ListOptionalInstalls|InstallItem:itemName|RemoveItem:itemName|StreamOperationStatus:operationId)
 -serviceinstall     install Gorilla as a Windows service
 -serviceremove      remove Gorilla Windows service
 -servicestart       start Gorilla Windows service

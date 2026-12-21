@@ -27,6 +27,16 @@ Installing an app installs that app and any dependencies it needs. Removing an a
 
 App Catalog actions do not run unrelated installs, removals, or updates. Regular Gorilla runs still manage the full set of software assigned to the computer.
 
+## Restart required
+
+If an MSI installation, update, or removal requires a restart, App Catalog shows **Restart required** until you restart Windows.
+
+Save your work, then select **Restart…** and confirm with **Restart now**. **Cancel** is selected by default and leaves the notice in place. Windows asks open apps to close. Some apps can delay a restart, but you might not get a chance to save changes.
+
+Before requesting a restart, App Catalog checks with the Gorilla service for work in progress, including scheduled runs that don't appear in Activity. If Gorilla is busy or the check fails, App Catalog leaves the notice in place and you can try again later. Windows uses your account's restart permissions.
+
+This notice covers the whole computer. It can appear even when no optional software is assigned. It doesn't reveal the name of a managed app or add it to the catalog. If a scheduled run finishes while App Catalog is open, use **Refresh** or switch back to the window to check for the notice.
+
 ## App icons
 
 Repositories can provide an optional icon for each catalog item. A square 256×256 PNG is recommended. If no usable icon is available, App Catalog uses Gorilla's generic application symbol.

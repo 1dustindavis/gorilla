@@ -31,9 +31,12 @@ The active protocol uses newline-delimited UTF-8 JSON envelopes with `version: "
 - `InstallItem`
 - `RemoveItem`
 - `ListOperations`
+- `GetExecutionStatus`
 - `StreamOperationStatus`
 
 A request/response/event/error envelope carries `requestId` for request correlation and, where applicable, `operationId` for one accepted service operation. Install and Remove requests also carry a caller-generated `mutationId`.
+
+After restart confirmation, App Catalog sends `GetExecutionStatus` with an empty object. The service checks the execution locks without queuing and returns only a `busy` boolean. This is a point-in-time check. Only an explicit `false` permits the signed-in user’s restart request. Older or unreachable services cannot confirm idle status.
 
 Supported App Catalog clients send an explicit `refresh` value with `ListOptionalInstalls`: `refresh:true` returns the current snapshot immediately and requests/coalesces background regeneration; `refresh:false` returns current snapshot and refresh state without triggering regeneration. Startup and manual Refresh use `true`; polling and post-operation reconciliation use `false`.
 

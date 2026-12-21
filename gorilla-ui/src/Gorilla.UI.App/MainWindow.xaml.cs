@@ -1,6 +1,9 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using System.Threading.Tasks;
 using Gorilla.UI.App.Services;
 using Gorilla.UI.App.Views;
 using Gorilla.UI.Core.Models;
@@ -8,6 +11,7 @@ using Gorilla.UI.Core.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
+using Microsoft.Win32;
 using Windows.ApplicationModel;
 
 namespace Gorilla.UI.App
@@ -37,7 +41,7 @@ namespace Gorilla.UI.App
             RootFrame.Navigated += RootFrame_Navigated;
             Activated += MainWindow_Activated;
             Closed += MainWindow_Closed;
-            UpdateCatalogFreshnessPresentation();
+            UpdateShellStatus();
             UpdateInfrastructureWarningPresentation();
             RootFrame.Navigate(typeof(HomePage));
         }
@@ -151,7 +155,7 @@ namespace Gorilla.UI.App
         {
             if (e.PropertyName == nameof(HomeViewModel.CatalogState))
             {
-                UpdateCatalogFreshnessPresentation();
+                UpdateShellStatus();
             }
             else if (e.PropertyName == nameof(HomeViewModel.InfrastructureWarning))
             {
@@ -163,12 +167,96 @@ namespace Gorilla.UI.App
         {
             if (args.WindowActivationState != WindowActivationState.Deactivated)
             {
-                UpdateCatalogFreshnessPresentation();
+                UpdateShellStatus();
             }
         }
 
-        private void UpdateCatalogFreshnessPresentation()
+        private static bool IsRestartRequired()
         {
+            try
+            {
+                // Gorilla's volatile marker belongs to this boot, independent of cached catalog data.
+                using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using var marker = machine.OpenSubKey(@"SOFTWARE\Gorilla\RestartRequired");
+                return marker is not null;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+            {
+                // An unreadable marker must not prevent the catalog from opening.
+                return false;
+            }
+        }
+
+        private async void RestartButton_Click(object sender, RoutedEventArgs e)
+        {
+            var cancellationToken = _session.LifetimeToken;
+            RestartButton.IsEnabled = false;
+            try
+            {
+                var prompt = new ContentDialog
+                {
+                    XamlRoot = RootFrame.XamlRoot,
+                    Title = "Restart this PC?",
+                    Content = "Save your work before restarting. Windows will close your apps and restart to finish applying software changes.",
+                    PrimaryButtonText = "Restart now",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Close,
+                };
+                if (await prompt.ShowAsync() != ContentDialogResult.Primary || !IsRestartRequired())
+                {
+                    return;
+                }
+
+                if (!await _viewModel.TryRestartAsync(RequestWindowsRestartAsync, cancellationToken))
+                {
+                    await new ContentDialog
+                    {
+                        XamlRoot = RootFrame.XamlRoot,
+                        Title = "Gorilla is busy",
+                        Content = "Wait for Gorilla to finish, then try restarting again.",
+                        CloseButtonText = "OK",
+                    }.ShowAsync();
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                _viewModel.ReportInfrastructureWarning(
+                    "App Catalog couldn't restart this PC. Please try again.",
+                    "App Catalog restart request", ex);
+            }
+            finally
+            {
+                RestartButton.IsEnabled = true;
+            }
+        }
+
+        private static async Task RequestWindowsRestartAsync()
+        {
+            // Run as the current user. A nonzero timeout would imply forced app closure.
+            using var restart = Process.Start(new ProcessStartInfo(
+                Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 0 /d p:4:2")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            if (restart is null)
+            {
+                throw new InvalidOperationException("Windows did not start shutdown.exe.");
+            }
+            await restart.WaitForExitAsync();
+            if (restart.ExitCode != 0)
+            {
+                throw new InvalidOperationException($"shutdown.exe exited with code {restart.ExitCode}.");
+            }
+        }
+
+        private void UpdateShellStatus()
+        {
+            RestartRequiredBanner.Visibility = IsRestartRequired() ? Visibility.Visible : Visibility.Collapsed;
+
             var state = _viewModel.CatalogState;
             var now = DateTimeOffset.Now;
             var culture = CultureInfo.CurrentCulture;

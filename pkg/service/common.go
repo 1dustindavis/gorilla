@@ -46,6 +46,7 @@ func (e actionDeniedError) Error() string { return "action is not allowed: " + e
 
 const (
 	actionRun                   = "run"
+	actionGetExecutionStatus    = "GetExecutionStatus"
 	actionListOptionalInstalls  = "ListOptionalInstalls"
 	actionInstallItem           = "InstallItem"
 	actionRemoveItem            = "RemoveItem"
@@ -56,6 +57,8 @@ func canonicalizeAction(action string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case strings.ToLower(actionRun):
 		return actionRun, true
+	case strings.ToLower(actionGetExecutionStatus):
+		return actionGetExecutionStatus, true
 	case strings.ToLower(actionListOptionalInstalls):
 		return actionListOptionalInstalls, true
 	case strings.ToLower(actionInstallItem):
@@ -106,7 +109,7 @@ func validateCommand(cmd Command) error {
 		if len(cmd.Items) != 0 {
 			return errors.New("run action does not support items")
 		}
-	case actionListOptionalInstalls:
+	case actionListOptionalInstalls, actionGetExecutionStatus:
 		if len(cmd.Items) != 0 {
 			return fmt.Errorf("%s action does not support items", cmd.Action)
 		}

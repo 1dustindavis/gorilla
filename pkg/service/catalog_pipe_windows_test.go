@@ -25,6 +25,11 @@ type pipeRequestResult struct {
 
 func startListOptionalInstallsPipeRequest(t *testing.T, sr *serviceRunner, payload string) <-chan pipeRequestResult {
 	t.Helper()
+	return startPipeRequest(t, sr, actionListOptionalInstalls, payload)
+}
+
+func startPipeRequest(t *testing.T, sr *serviceRunner, operation, payload string) <-chan pipeRequestResult {
+	t.Helper()
 	file, err := os.CreateTemp(t.TempDir(), "catalog-pipe-*.json")
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +37,7 @@ func startListOptionalInstallsPipeRequest(t *testing.T, sr *serviceRunner, paylo
 	req := serviceEnvelope[json.RawMessage]{
 		Version:      pipeProtocolVersion,
 		MessageType:  messageTypeRequest,
-		Operation:    actionListOptionalInstalls,
+		Operation:    operation,
 		RequestID:    newRequestID(),
 		OperationID:  "",
 		TimestampUTC: nowRFC3339UTC(),
@@ -111,6 +116,50 @@ func decodePipeError(t *testing.T, body []byte) errorResponsePayload {
 		t.Fatalf("decode error payload: %v; body=%q", err, body)
 	}
 	return payload
+}
+
+func TestExecutionStatusDuringManagedWorkWithoutActivity(t *testing.T) {
+	sr := newServiceRunner(config.Configuration{AppDataPath: t.TempDir()}, nil)
+	cmd, err := parseCommandSpec("GetExecutionStatus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := makeRequestEnvelope(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		body := awaitPipeRequest(t, startPipeRequest(t, sr, req.Operation, "{}"))
+		var raw serviceEnvelope[json.RawMessage]
+		if err := json.Unmarshal(body, &raw); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := mapEnvelopeToCommandResponse(raw)
+		if err != nil || resp.Message != want {
+			t.Fatalf("want %s, got %s, error %v", want, body, err)
+		}
+	}
+
+	sr.execMutex.Lock()
+	check("busy")
+	sr.execMutex.Unlock()
+	check("idle")
+
+	// A standalone run can own the file lock without holding the service mutex.
+	release, err := sr.acquireExecutionLock(sr.cfg.AppDataPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("busy")
+	release()
+	check("idle")
+
+	sr.cfg.AppDataPath = "invalid\x00path"
+	body := awaitPipeRequest(t, startPipeRequest(t, sr, req.Operation, "{}"))
+	if got := decodePipeError(t, body).ErrorCode; got != "status_unavailable" {
+		t.Fatalf("unexpected lock error response: %s", body)
+	}
 }
 
 func TestSnapshotListReturnsWhileExecMutexIsHeld(t *testing.T) {

@@ -9,6 +9,15 @@ namespace Gorilla.UI.Client.Tests;
 public class ContractsSmokeTests
 {
     [Fact]
+    public void ExecutionStatus_RequiresAnExplicitBusyFlag()
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<GetExecutionStatusResponse>(
+            "{}", ProtocolJson.Options));
+        Assert.False(JsonSerializer.Deserialize<GetExecutionStatusResponse>(
+            """{"busy":false}""", ProtocolJson.Options)!.Busy);
+    }
+
+    [Fact]
     public void NamedPipeClientOptions_DefaultUsesCanonicalProductPipe()
     {
         Assert.Equal("gorilla-service", NamedPipeClientOptions.Default.PipeName);

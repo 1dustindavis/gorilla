@@ -1,4 +1,5 @@
 using FlaUI.Core.AutomationElements;
+using Microsoft.Win32;
 using Xunit;
 
 namespace Gorilla.UI.App.WindowsUiTests;
@@ -6,6 +7,61 @@ namespace Gorilla.UI.App.WindowsUiTests;
 public sealed class ShellHeaderTests
 {
     private const string FixtureItemName = "Ps1V1";
+
+    [Fact]
+    [Trait("E2EPhase", "Healthy")]
+    public void RestartNoticeFollowsMachineMarkerAcrossPages()
+    {
+        RunWithDiagnostics(nameof(RestartNoticeFollowsMachineMarkerAcrossPages), session =>
+        {
+            var shell = new CatalogShellDriver(session);
+            shell.WaitForRefreshComplete();
+            AssertAbsent(session, "RestartRequiredText");
+            AssertAbsent(session, "RestartButton");
+
+            using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var gorilla = machine.CreateSubKey(@"SOFTWARE\Gorilla");
+            // Never clear a real restart request on the test machine.
+            using var existing = gorilla.OpenSubKey("RestartRequired");
+            Assert.Null(existing);
+            gorilla.CreateSubKey("RestartRequired", true, RegistryOptions.Volatile).Dispose();
+            try
+            {
+                shell.Refresh();
+                var notice = session.WaitFor(() => ById(session, "RestartRequiredText"));
+                Assert.Equal("Restart required", notice.Name);
+                var description = session.WaitFor(() => ById(session, "RestartRequiredDescription"));
+                Assert.Equal("Restart Windows to finish applying changes to managed software.", description.Name);
+                shell.WaitForRefreshComplete();
+                session.CaptureCheckpoint("restart-required-catalog");
+
+                session.WaitFor(() => ById(session, "RestartButton")?.AsButton()).Invoke();
+                // Verify the safe default and never invoke the restart action on the runner.
+                var cancel = session.WaitFor(() =>
+                {
+                    var focused = session.FocusedElement();
+                    return focused.Name == "Cancel" ? focused.AsButton() : null;
+                });
+                session.CaptureCheckpoint("restart-confirmation");
+                cancel.Invoke();
+                session.WaitUntil(() => ById(session, "RestartButton")?.IsEnabled == true);
+                AssertPresent(session, "RestartRequiredText");
+
+                session.WaitFor(() => ById(session, "ActivityNavigationButton")?.AsButton()).Invoke();
+                _ = session.WaitFor(() => ById(session, "ActivityPageRoot"));
+                AssertPresent(session, "RestartRequiredText");
+                session.CaptureCheckpoint("restart-required-activity");
+            }
+            finally
+            {
+                gorilla.DeleteSubKey("RestartRequired");
+            }
+
+            shell.Refresh();
+            AssertAbsent(session, "RestartRequiredText");
+            AssertAbsent(session, "RestartButton");
+        });
+    }
 
     [Fact]
     [Trait("E2EPhase", "Healthy")]

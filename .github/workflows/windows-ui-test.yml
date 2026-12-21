@@ -12,6 +12,8 @@ on:
       - pkg/config/**
       - pkg/service/**
       - integration/windows/**
+      - go.mod
+      - go.sum
       - Makefile
       - .github/workflows/windows-ui-test.yml
   pull_request:
@@ -59,7 +61,7 @@ jobs:
               $file -like 'pkg/config/*' -or
               $file -like 'pkg/service/*' -or
               $file -like 'integration/windows/*' -or
-              $file -eq 'Makefile' -or
+              $file -in @('go.mod', 'go.sum', 'Makefile') -or
               $file -eq '.github/workflows/windows-ui-test.yml'
 
             if ($isRelevant) {
@@ -70,11 +72,21 @@ jobs:
 
           ('run={0}' -f $runUi.ToString().ToLowerInvariant()) >> $env:GITHUB_OUTPUT
 
-      - name: Configure NuGet package path
+      - name: Configure Go and NuGet cache paths
         if: steps.changes.outputs.run == 'true'
         shell: pwsh
         run: |
+          "GOMODCACHE=$env:RUNNER_TEMP\go\pkg\mod" >> $env:GITHUB_ENV
+          "GOCACHE=$env:RUNNER_TEMP\go-build" >> $env:GITHUB_ENV
           "NUGET_PACKAGES=$env:RUNNER_TEMP\nuget-packages" >> $env:GITHUB_ENV
+
+      - name: Set up Go
+        if: steps.changes.outputs.run == 'true'
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
 
       - name: Set up .NET
         if: steps.changes.outputs.run == 'true'
@@ -82,11 +94,15 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: Build service for packaging and UI tests
+        if: steps.changes.outputs.run == 'true'
+        shell: pwsh
+        run: make build
+
       - name: Build and inspect unsigned packaged product
         if: steps.changes.outputs.run == 'true'
         shell: pwsh
         run: |
-          make build
           dotnet build gorilla-ui/src/Gorilla.UI.App/Gorilla.UI.App.csproj `
             -c Release `
             -p:Platform=x64 `
@@ -154,7 +170,10 @@ jobs:
         if: steps.changes.outputs.run == 'true'
         id: ui-e2e
         shell: pwsh
-        run: make ui-e2e
+        run: |
+          make ui-windows-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          make ui-e2e-test
 
       - name: Summarize skipped Windows UI validation
         if: steps.changes.outputs.run != 'true'

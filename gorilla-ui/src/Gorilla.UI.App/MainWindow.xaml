@@ -14,6 +14,24 @@
     </Window.SystemBackdrop>
 
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="RestartBackground" Color="#D5EAFF" />
+                        <SolidColorBrush x:Key="RestartAccent" Color="#005FB8" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="Default">
+                        <SolidColorBrush x:Key="RestartBackground" Color="#173B5C" />
+                        <SolidColorBrush x:Key="RestartAccent" Color="#82C9FF" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="HighContrast">
+                        <SolidColorBrush x:Key="RestartBackground" Color="{ThemeResource SystemColorWindowColor}" />
+                        <SolidColorBrush x:Key="RestartAccent" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+            </ResourceDictionary>
+        </Grid.Resources>
         <Grid Padding="20,6,20,4" ColumnDefinitions="*,Auto">
             <Grid x:Name="PageHeaderContext" Margin="0,0,12,0" VerticalAlignment="Center">
                 <Grid
@@ -185,24 +203,41 @@
             </StackPanel>
         </Border>
 
-        <Border
+        <Grid
             x:Name="RestartRequiredBanner"
             Grid.Row="3"
+            ColumnDefinitions="Auto,*,Auto"
+            ColumnSpacing="10"
             Margin="20,0,20,4"
-            Padding="10,8"
+            Padding="12,8"
             CornerRadius="6"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
-            BorderThickness="3,0,0,0"
+            Background="{ThemeResource RestartBackground}"
+            BorderBrush="{ThemeResource RestartAccent}"
+            BorderThickness="4,0,0,0"
             Visibility="Collapsed">
+            <FontIcon
+                Glyph="&#xF83E;"
+                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                Foreground="{ThemeResource RestartAccent}"
+                AutomationProperties.AccessibilityView="Raw" />
             <TextBlock
+                Grid.Column="1"
                 Text="Restart required"
+                FontSize="16"
                 FontWeight="SemiBold"
+                VerticalAlignment="Center"
                 TextWrapping="Wrap"
                 controls:LiveRegionAnnouncer.IsEnabled="True"
                 AutomationProperties.AutomationId="RestartRequiredText"
                 AutomationProperties.LiveSetting="Polite" />
-        </Border>
+            <Button
+                x:Name="RestartButton"
+                Grid.Column="2"
+                Content="Restart…"
+                Click="RestartButton_Click"
+                AutomationProperties.AutomationId="RestartButton"
+                AutomationProperties.Name="Restart this PC…" />
+        </Grid>
 
         <Frame
             x:Name="RootFrame"

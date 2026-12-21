@@ -29,7 +29,9 @@ App Catalog actions do not run unrelated installs, removals, or updates. Regular
 
 ## Restart required
 
-If an MSI installation, update, or removal requires a restart, App Catalog shows **Restart required** until you restart Windows. Save your work and restart your PC when convenient. App Catalog won't restart it for you.
+If an MSI installation, update, or removal requires a restart, App Catalog shows **Restart required** until you restart Windows.
+
+Save your work, then select **Restart…** and confirm with **Restart now**. **Cancel** is selected by default and leaves the notice in place. App Catalog uses your Windows account's restart permissions. If App Catalog shows an installation or removal in progress, wait for it to finish before restarting.
 
 This notice covers the whole computer. It can appear even when no optional software is assigned. It doesn't reveal the name of a managed app or add it to the catalog. If a scheduled run finishes while App Catalog is open, use **Refresh** or switch back to the window to check for the notice.
 

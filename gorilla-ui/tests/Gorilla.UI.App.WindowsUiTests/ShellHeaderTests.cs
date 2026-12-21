@@ -17,6 +17,7 @@ public sealed class ShellHeaderTests
             var shell = new CatalogShellDriver(session);
             shell.WaitForRefreshComplete();
             AssertAbsent(session, "RestartRequiredText");
+            AssertAbsent(session, "RestartButton");
 
             using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
             using var gorilla = machine.CreateSubKey(@"SOFTWARE\Gorilla");
@@ -32,6 +33,18 @@ public sealed class ShellHeaderTests
                 shell.WaitForRefreshComplete();
                 session.CaptureCheckpoint("restart-required-catalog");
 
+                session.WaitFor(() => ById(session, "RestartButton")?.AsButton()).Invoke();
+                // Verify the safe default and never invoke the restart action on the runner.
+                var cancel = session.WaitFor(() =>
+                {
+                    var focused = session.FocusedElement();
+                    return focused.Name == "Cancel" ? focused.AsButton() : null;
+                });
+                session.CaptureCheckpoint("restart-confirmation");
+                cancel.Invoke();
+                session.WaitUntil(() => ById(session, "RestartButton")?.IsEnabled == true);
+                AssertPresent(session, "RestartRequiredText");
+
                 session.WaitFor(() => ById(session, "ActivityNavigationButton")?.AsButton()).Invoke();
                 _ = session.WaitFor(() => ById(session, "ActivityPageRoot"));
                 AssertPresent(session, "RestartRequiredText");
@@ -44,6 +57,7 @@ public sealed class ShellHeaderTests
 
             shell.Refresh();
             AssertAbsent(session, "RestartRequiredText");
+            AssertAbsent(session, "RestartButton");
         });
     }
 

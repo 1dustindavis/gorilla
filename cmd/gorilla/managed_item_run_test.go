@@ -436,6 +436,7 @@ func TestManagedItemRunPropagatesPreparationFailure(t *testing.T) {
 
 func TestManagedRunStopsAfterDependencyInitiatesRestart(t *testing.T) {
 	withManagedExecutionHooks(t)
+	processCleanUpFunc = func(string) { t.Fatal("started cache cleanup during restart") }
 	cfg := targetedTestConfig(t)
 	cfg.CheckOnly = false
 	t.Cleanup(gorillalog.Close)

@@ -209,7 +209,12 @@ func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAct
 		runReport.RunErrorCode = "repository_preparation_failed"
 		return managedrun.ItemRunResult{}, err
 	}
+	var results []process.ItemResult
 	defer func() {
+		// Save the report promptly if Windows Installer started shutdown.
+		if restartInitiated(results) {
+			return
+		}
 		gorillalog.Info("Cleaning up the cache...")
 		processCleanUpFunc(ctx.Config.CachePath)
 		gorillalog.Info("Done!")
@@ -222,7 +227,7 @@ func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAct
 			return managedrun.ItemRunResult{}, managedrun.ErrIneligible
 		}
 		gorillalog.Info("Processing targeted managed install:", requestedItem)
-		results := processInstallResultsFunc([]string{requestedItem}, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
+		results = processInstallResultsFunc([]string{requestedItem}, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
 		runReport.Record(results)
 		logManagedResultFailures("install", results)
 		if result, ok := findManagedItemResult(results, requestedItem); ok {
@@ -239,7 +244,7 @@ func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAct
 			return managedrun.ItemRunResult{}, managedrun.ErrIneligible
 		}
 		gorillalog.Info("Processing targeted managed uninstall:", requestedItem)
-		results := processUninstallResultsFunc([]string{requestedItem}, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
+		results = processUninstallResultsFunc([]string{requestedItem}, ctx.Catalogs, ctx.Config.URLPackages, ctx.Config.CachePath, ctx.Config.CheckOnly)
 		runReport.Record(results)
 		logManagedResultFailures("uninstall", results)
 		if result, ok := findManagedItemResult(results, requestedItem); ok {

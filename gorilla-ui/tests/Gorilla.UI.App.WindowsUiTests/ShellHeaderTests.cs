@@ -29,10 +29,13 @@ public sealed class ShellHeaderTests
                 shell.Refresh();
                 var notice = session.WaitFor(() => ById(session, "RestartRequiredText"));
                 Assert.Equal("Restart required", notice.Name);
+                shell.WaitForRefreshComplete();
+                session.CaptureCheckpoint("restart-required-catalog");
+
                 session.WaitFor(() => ById(session, "ActivityNavigationButton")?.AsButton()).Invoke();
                 _ = session.WaitFor(() => ById(session, "ActivityPageRoot"));
                 AssertPresent(session, "RestartRequiredText");
-                shell.WaitForRefreshComplete();
+                session.CaptureCheckpoint("restart-required-activity");
             }
             finally
             {

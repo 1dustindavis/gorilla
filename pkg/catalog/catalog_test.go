@@ -245,3 +245,15 @@ func TestSupportedArchitectures(t *testing.T) {
 		}
 	}
 }
+
+func TestArchitectureYAML(t *testing.T) {
+	var items map[string]Item
+	if err := yaml.Unmarshal([]byte("Editor: {version: 1}"), &items); err != nil || !items["Editor"].Compatible() {
+		t.Fatalf("omitted field: %v", err)
+	}
+	for _, value := range []string{"", "null", "~", "[amd64, null]"} {
+		if err := yaml.Unmarshal([]byte("Editor:\n  supported_architectures: "+value+"\n"), &items); err == nil {
+			t.Errorf("accepted %q", value)
+		}
+	}
+}

@@ -280,7 +280,7 @@ func TestBuildCatalogsSupportedArchitectures(t *testing.T) {
 	if got := readCatalog(t, repo, "base")["Editor"].SupportedArchitectures; strings.Join(got, ",") != "amd64,arm64" {
 		t.Fatalf("unexpected architectures %v", got)
 	}
-	for _, value := range []string{"[]", "[amd64, amd64]", "[x64]"} {
+	for _, value := range []string{"", "null", "~", "[amd64, null]", "[]", "[amd64, amd64]", "[x64]"} {
 		writePackageInfo(t, repo, "editor.yaml", record+value+"\n")
 		if _, err := BuildCatalogs(repo); err == nil || !strings.Contains(err.Error(), "supported_architectures") {
 			t.Errorf("build with %s: %v", value, err)

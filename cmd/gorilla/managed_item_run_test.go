@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
+	"github.com/1dustindavis/gorilla/pkg/facts"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	"github.com/1dustindavis/gorilla/pkg/installer"
 	managed "github.com/1dustindavis/gorilla/pkg/managedrun"
@@ -459,14 +461,29 @@ func TestManagedRunStopsAfterDependencyInitiatesRestart(t *testing.T) {
 }
 
 func TestTargetedRunRechecksArchitecture(t *testing.T) {
+	arch, _ := facts.NativeArchitecture()
+	other := "arm64"
+	if arch == other {
+		other = "amd64"
+	}
 	withManagedExecutionHooks(t)
 	catalogGetFunc = func(config.Configuration) (map[int]map[string]catalog.Item, error) {
 		exe := catalog.InstallerItem{Type: "exe", Location: "setup.exe"}
-		return map[int]map[string]catalog.Item{1: {"AppB": {Installer: exe, Uninstaller: exe, SupportedArchitectures: []string{"unknown"}}}}, nil
+		return map[int]map[string]catalog.Item{1: {"AppB": {Installer: exe, Uninstaller: exe, SupportedArchitectures: []string{other}}}}, nil
 	}
 	for _, action := range []string{"InstallItem", "RemoveItem"} {
-		if _, err := managedItemRun(targetedTestConfig(t), "AppB", action); !errors.Is(err, managed.ErrIneligible) {
+		cfg := targetedTestConfig(t)
+		cfg.CheckOnly = false
+		if _, err := managedItemRun(cfg, "AppB", action); !errors.Is(err, managed.ErrIneligible) {
 			t.Errorf("%s: %v", action, err)
+		}
+		data, err := os.ReadFile(filepath.Join(cfg.AppDataPath, "GorillaReport.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var saved report.Report
+		if err := json.Unmarshal(data, &saved); err != nil || saved.RunErrorCode != "unsupported_architecture" {
+			t.Errorf("%s: report code %q, err %v", action, saved.RunErrorCode, err)
 		}
 	}
 }

@@ -33,6 +33,30 @@ type Item struct {
 	PostScriptFile *FileRef      `yaml:"postinstall_script_file,omitempty" json:",omitempty"`
 }
 
+// UnmarshalYAML distinguishes omission from YAML nulls, which the decoder
+// otherwise silently drops from slices. Package-info inlines this same item.
+func (item *Item) UnmarshalYAML(node *yaml.Node) error {
+	var field struct {
+		Architectures yaml.Node `yaml:"supported_architectures"`
+	}
+	if err := node.Decode(&field); err != nil {
+		return err
+	}
+	arches := field.Architectures
+	if arches.Kind != 0 {
+		if arches.Kind != yaml.SequenceNode {
+			return errors.New("supported_architectures must be a list")
+		}
+		for _, entry := range arches.Content {
+			if entry.ShortTag() != "!!str" {
+				return errors.New("supported_architectures must contain strings")
+			}
+		}
+	}
+	type plain Item
+	return node.Decode((*plain)(item))
+}
+
 // ValidateArchitectures uses the same native machine names as manifest facts.
 func (item Item) ValidateArchitectures() error {
 	arches := item.SupportedArchitectures

@@ -11,6 +11,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/appcatalog"
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
+	"github.com/1dustindavis/gorilla/pkg/facts"
 	managed "github.com/1dustindavis/gorilla/pkg/managedrun"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 	"github.com/1dustindavis/gorilla/pkg/status"
@@ -436,9 +437,14 @@ func TestLegacyServiceUninstallsAreCleared(t *testing.T) {
 func ptr(value string) *string { return &value }
 
 func TestOptionalArchitectureEligibility(t *testing.T) {
+	arch, _ := facts.NativeArchitecture()
+	other := "arm64"
+	if arch == other {
+		other = "amd64"
+	}
 	exe := catalog.InstallerItem{Type: "exe", Location: "setup.exe"}
 	catalogs := map[int]map[string]catalog.Item{1: {
-		"Hidden": {DisplayName: "Hidden", Installer: exe, SupportedArchitectures: []string{"unknown"}, Dependencies: []string{"Child"}},
+		"Hidden": {DisplayName: "Hidden", Installer: exe, SupportedArchitectures: []string{other}, Dependencies: []string{"Child"}},
 		"Parent": {DisplayName: "Parent", Installer: exe, Dependencies: []string{"Hidden"}},
 		"Child":  {DisplayName: "Child", Installer: exe},
 	}}

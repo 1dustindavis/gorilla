@@ -55,10 +55,12 @@ This check cannot determine the architecture of an installed application.
 When the architecture is unknown or outside the list, Gorilla hides the item
 from App Catalog and skips detection, install, update and removal. Managed
 runs report `skipped` with `unsupported_architecture`. An install requiring
-a skipped dependency fails. Changing the list never triggers removal.
+a skipped dependency fails. A targeted App Catalog request that becomes
+ineligible records the same code on the run before starting an item. Changing the list never triggers removal.
 
 Upgrade the builder and clients before relying on this field. Older builders
-can drop it and older clients ignore it.
+can drop it and older clients ignore it. Use distinct item names for separate
+architecture builds. Catalog selection does not choose between variants.
 
 ## Status checks
 

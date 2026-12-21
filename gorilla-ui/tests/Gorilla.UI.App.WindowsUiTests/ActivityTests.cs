@@ -398,9 +398,10 @@ public sealed class ActivityTests
 
                 home = new HomePageDriver(second);
                 home.WaitForItemStatus(SlowFixtureItemName, "Installed", TimeSpan.FromSeconds(30));
-                home.RemoveButton(SlowFixtureItemName).Invoke();
+                home.EnabledRemoveButton(SlowFixtureItemName).Invoke();
                 second.WaitUntil(() => !File.Exists(slowMarkerPath), TimeSpan.FromSeconds(30));
                 home.WaitForItemStatus(SlowFixtureItemName, "Not installed", TimeSpan.FromSeconds(30));
+                SlowInstallFixture.WaitForIdle();
                 second.CaptureCheckpoint("retry-success-new-operation", includeAutomationTree: true);
             }
             catch (Exception ex)
@@ -409,12 +410,24 @@ public sealed class ActivityTests
                 throw;
             }
         }
+        catch (Exception failure)
+        {
+            // An install can outlive a failed UI assertion. Leave its real marker
+            // for the next setup to remove through the UI.
+            try
+            {
+                SlowInstallFixture.WaitForIdle();
+            }
+            catch (Exception cleanupFailure)
+            {
+                throw new AggregateException(failure, cleanupFailure);
+            }
+            throw;
+        }
         finally
         {
             File.WriteAllText(installScriptPath, originalScript);
             File.WriteAllText(catalogPath, originalCatalog);
-            // Leave a real install marker for the next setup to remove via the UI.
-            SlowInstallFixture.WaitForIdle();
         }
     }
 

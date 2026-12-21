@@ -39,16 +39,23 @@ internal static class SlowInstallFixture
 
         var client = new NamedPipeGorillaServiceClient(options);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        while (true)
+        try
         {
-            deadline.Token.ThrowIfCancellationRequested();
-            var operations = client.ListOperationsAsync(deadline.Token).GetAwaiter().GetResult();
-            if (!operations.Any(op => op.State != OperationState.Completed &&
-                string.Equals(op.ItemName, ItemName, StringComparison.OrdinalIgnoreCase)))
+            while (true)
             {
-                return operations;
+                deadline.Token.ThrowIfCancellationRequested();
+                var operations = client.ListOperationsAsync(deadline.Token).GetAwaiter().GetResult();
+                if (!operations.Any(op => op.State != OperationState.Completed &&
+                    string.Equals(op.ItemName, ItemName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return operations;
+                }
+                Thread.Sleep(250);
             }
-            Thread.Sleep(250);
+        }
+        catch (OperationCanceledException ex) when (deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Timed out waiting for {ItemName} operations to complete.", ex);
         }
     }
 }

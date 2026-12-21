@@ -401,7 +401,6 @@ public sealed class ActivityTests
                 home.EnabledRemoveButton(SlowFixtureItemName).Invoke();
                 second.WaitUntil(() => !File.Exists(slowMarkerPath), TimeSpan.FromSeconds(30));
                 home.WaitForItemStatus(SlowFixtureItemName, "Not installed", TimeSpan.FromSeconds(30));
-                SlowInstallFixture.WaitForIdle();
                 second.CaptureCheckpoint("retry-success-new-operation", includeAutomationTree: true);
             }
             catch (Exception ex)
@@ -429,6 +428,7 @@ public sealed class ActivityTests
             File.WriteAllText(installScriptPath, originalScript);
             File.WriteAllText(catalogPath, originalCatalog);
         }
+        SlowInstallFixture.WaitForIdle();
     }
 
     private static bool TryResolveMutableFixture(out string installScriptPath, out string catalogPath)

@@ -48,10 +48,11 @@ public sealed class AccessibilityAutomationTests
         RunWithDiagnostics(nameof(KeyboardEmbeddedActionStartsMutationWithoutOpeningDetailsAndKeepsLogicalFocus), session =>
         {
             var home = new HomePageDriver(session);
-            EnsureSlowFixtureAbsent(session, home);
+            SlowInstallFixture.EnsureAbsent(session, home, RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH"));
             home.EnsureItemVisible(SlowFixtureItemName);
 
-            var action = home.PrimaryActionButton(SlowFixtureItemName);
+            var action = home.EnabledInstallButton(SlowFixtureItemName);
+            Assert.Equal("PrimaryActionButton", action.AutomationId);
             Assert.Equal(ControlType.Button, action.ControlType);
             Assert.Equal("Install", action.Name);
             session.FocusForKeyboard(action);
@@ -106,10 +107,11 @@ public sealed class AccessibilityAutomationTests
         RunWithDiagnostics(nameof(ActivityAndDetailsNavigationRemainKeyboardReachableAndRestoreOperationFocus), session =>
         {
             var home = new HomePageDriver(session);
-            EnsureSlowFixtureAbsent(session, home);
+            SlowInstallFixture.EnsureAbsent(session, home, RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH"));
             home.EnsureItemVisible(SlowFixtureItemName);
 
-            var action = home.PrimaryActionButton(SlowFixtureItemName);
+            var action = home.EnabledInstallButton(SlowFixtureItemName);
+            Assert.Equal("PrimaryActionButton", action.AutomationId);
             session.FocusForKeyboard(action);
             Keyboard.Type(VirtualKeyShort.ENTER);
             home.WaitForOperationContaining(SlowFixtureItemName, "Installing", TimeSpan.FromSeconds(30));
@@ -148,6 +150,7 @@ public sealed class AccessibilityAutomationTests
             // This test starts a service-owned operation. Do not let it leak into
             // a later test merely because navigation validation completes first.
             session.WaitUntil(() => File.Exists(RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH")), TimeSpan.FromSeconds(30));
+            SlowInstallFixture.WaitForIdle();
         });
     }
 
@@ -184,7 +187,7 @@ public sealed class AccessibilityAutomationTests
         RunWithDiagnostics(nameof(OperationStartRaisesLiveRegionEventFromStatusElementWithoutParentDuplicate), session =>
         {
             var home = new HomePageDriver(session);
-            EnsureSlowFixtureAbsent(session, home);
+            SlowInstallFixture.EnsureAbsent(session, home, RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH"));
             home.EnsureItemVisible(SlowFixtureItemName);
 
             var events = new ConcurrentQueue<(string AutomationId, string Name)>();
@@ -196,7 +199,8 @@ public sealed class AccessibilityAutomationTests
 
             try
             {
-                var action = home.PrimaryActionButton(SlowFixtureItemName);
+                var action = home.EnabledInstallButton(SlowFixtureItemName);
+                Assert.Equal("PrimaryActionButton", action.AutomationId);
                 session.FocusForKeyboard(action);
                 Keyboard.Type(VirtualKeyShort.ENTER);
                 home.WaitForOperationContaining(SlowFixtureItemName, "Installing", TimeSpan.FromSeconds(30));
@@ -229,9 +233,9 @@ public sealed class AccessibilityAutomationTests
         RunWithDiagnostics(nameof(ExistingActivityContentDoesNotRaiseLiveRegionEventWhenPageIsOpened), session =>
         {
             var home = new HomePageDriver(session);
-            EnsureSlowFixtureAbsent(session, home);
+            SlowInstallFixture.EnsureAbsent(session, home, RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH"));
             home.EnsureItemVisible(SlowFixtureItemName);
-            home.PrimaryActionButton(SlowFixtureItemName).Invoke();
+            home.EnabledInstallButton(SlowFixtureItemName).Invoke();
             home.WaitForOperationContaining(SlowFixtureItemName, "Installing", TimeSpan.FromSeconds(30));
             var operationId = home.OperationId(SlowFixtureItemName);
             session.WaitUntil(() => File.Exists(RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH")), TimeSpan.FromSeconds(30));
@@ -265,40 +269,6 @@ public sealed class AccessibilityAutomationTests
                 session.MainWindow.FrameworkAutomationElement.UnregisterAutomationEventHandler(handler);
             }
         });
-    }
-
-    private static void EnsureSlowFixtureAbsent(GorillaAppSession session, HomePageDriver home)
-    {
-        var markerPath = RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH");
-        _ = home.WaitForItem(SlowFixtureItemName);
-
-        // A previous UI session can legitimately disappear while a service-owned
-        // install/remove continues. Never normalize the fixture from a transient
-        // observation; first wait for any known in-flight state to settle.
-        session.WaitUntil(
-            () => !IsSlowFixtureOperationInFlight(home.OperationText(SlowFixtureItemName)),
-            TimeSpan.FromSeconds(30)
-        );
-
-        if (string.Equals(home.ItemStatus(SlowFixtureItemName), "Installed", StringComparison.OrdinalIgnoreCase))
-        {
-            home.EnsureItemVisible(SlowFixtureItemName);
-            home.RemoveButton(SlowFixtureItemName).Invoke();
-            session.WaitUntil(() => !File.Exists(markerPath), TimeSpan.FromSeconds(30));
-            session.WaitUntil(
-                () => !IsSlowFixtureOperationInFlight(home.OperationText(SlowFixtureItemName)),
-                TimeSpan.FromSeconds(30)
-            );
-        }
-
-        home.WaitForItemStatus(SlowFixtureItemName, "Not installed", TimeSpan.FromSeconds(30));
-    }
-
-    private static bool IsSlowFixtureOperationInFlight(string operationText)
-    {
-        return operationText.Contains("Queued", StringComparison.OrdinalIgnoreCase) ||
-            operationText.Contains("Installing", StringComparison.OrdinalIgnoreCase) ||
-            operationText.Contains("Removing", StringComparison.OrdinalIgnoreCase);
     }
 
     private static AutomationElement? ById(GorillaAppSession session, string automationId)

@@ -115,14 +115,14 @@ public sealed class CatalogSurfaceTests
         {
             var slowMarkerPath = RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH");
             var home = new HomePageDriver(session);
-            _ = home.WaitForItem(SlowFixtureItemName);
-
-            if (!string.Equals(home.ItemStatus(SlowFixtureItemName), "Installed", StringComparison.OrdinalIgnoreCase))
+            SlowInstallFixture.WaitForIdle();
+            if (!File.Exists(slowMarkerPath))
             {
-                home.InstallButton(SlowFixtureItemName).Invoke();
+                home.EnabledInstallButton(SlowFixtureItemName).Invoke();
                 session.WaitUntil(() => File.Exists(slowMarkerPath), TimeSpan.FromSeconds(30));
-                home.WaitForItemStatus(SlowFixtureItemName, "Installed", TimeSpan.FromSeconds(30));
+                SlowInstallFixture.WaitForIdle();
             }
+            home.WaitForItemStatus(SlowFixtureItemName, "Installed", TimeSpan.FromSeconds(30));
 
             var card = home.WaitForCard(SlowFixtureItemName);
             var primary = card.FindFirstDescendant(cf => cf.ByAutomationId("PrimaryActionButton"));
@@ -188,29 +188,12 @@ public sealed class CatalogSurfaceTests
         {
             var slowMarkerPath = RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH");
             var home = new HomePageDriver(session);
-            _ = home.WaitForItem(SlowFixtureItemName);
+            SlowInstallFixture.EnsureAbsent(session, home, slowMarkerPath);
 
-            // Another healthy E2E deliberately leaves this selected and installed
-            // to prove the one-action Remove presentation. Reset through Gorilla
-            // itself so physical state and service-owned selection stay coherent.
-            if (string.Equals(home.ItemStatus(SlowFixtureItemName), "Installed", StringComparison.OrdinalIgnoreCase))
-            {
-                home.RemoveButton(SlowFixtureItemName).Invoke();
-                session.WaitUntil(() => !File.Exists(slowMarkerPath), TimeSpan.FromSeconds(30));
-                home.WaitForItemStatus(SlowFixtureItemName, "Not installed", TimeSpan.FromSeconds(30));
-            }
-            else
-            {
-                home.WaitForItemStatus(SlowFixtureItemName, "Not installed", TimeSpan.FromSeconds(30));
-            }
-
-            session.WaitUntil(
-                () => home.PrimaryActionButton(SlowFixtureItemName).IsEnabled,
-                TimeSpan.FromSeconds(30)
-            );
-
-            var actionTopBefore = home.PrimaryActionTop(SlowFixtureItemName);
-            home.PrimaryActionButton(SlowFixtureItemName).Invoke();
+            var action = home.EnabledInstallButton(SlowFixtureItemName);
+            Assert.Equal("PrimaryActionButton", action.AutomationId);
+            var actionTopBefore = action.BoundingRectangle.Top;
+            action.Invoke();
 
             home.WaitForOperationContaining(SlowFixtureItemName, "Installing", TimeSpan.FromSeconds(30));
             Assert.Equal("Not installed", home.ItemStatus(SlowFixtureItemName));

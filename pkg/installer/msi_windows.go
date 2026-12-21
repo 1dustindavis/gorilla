@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 var (
@@ -83,4 +84,28 @@ func machineMSIInstalled(productCode string) (bool, error) {
 	default:
 		return false, fmt.Errorf("checking MSI product %s: %w", productCode, windows.Errno(status))
 	}
+}
+
+func setRestartMarker() error {
+	parent, _, err := registry.CreateKey(registry.LOCAL_MACHINE, `SOFTWARE\Gorilla`, registry.CREATE_SUB_KEY|registry.WOW64_64KEY)
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	return createRestartMarker(parent)
+}
+
+// registry.CreateKey only creates persistent keys. A volatile child survives
+// service restarts but Windows discards it when the machine hive unloads.
+func createRestartMarker(parent registry.Key) error {
+	const regOptionVolatile = 1
+	name, _ := windows.UTF16PtrFromString("RestartRequired")
+	var key registry.Key
+	create := windows.NewLazySystemDLL("advapi32.dll").NewProc("RegCreateKeyExW")
+	status, _, _ := create.Call(uintptr(parent), uintptr(unsafe.Pointer(name)), 0, 0,
+		regOptionVolatile, registry.READ|registry.WOW64_64KEY, 0, uintptr(unsafe.Pointer(&key)), 0)
+	if status != 0 {
+		return windows.Errno(status)
+	}
+	return key.Close()
 }

@@ -2,6 +2,8 @@ package installer
 
 import (
 	"errors"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -76,5 +78,72 @@ func TestInvalidMSIUninstaller(t *testing.T) {
 		if resultErrorCode(err, "") != "invalid_uninstall_definition" {
 			t.Fatalf("unexpected error for %#v: %v", u, err)
 		}
+	}
+}
+
+// Supply Windows exit codes without relying on the host's process exit width.
+type testMSIExit int
+
+func (e testMSIExit) Error() string { return "test exit" }
+func (e testMSIExit) ExitCode() int { return int(e) }
+
+func TestMSIRestartHandling(t *testing.T) {
+	oldStatus, oldRun, oldMarker, oldExec := statusCheckStatus, runCommand, markRestartRequired, execCommand
+	oldInstall, oldRemove := installItemFunc, uninstallItemFunc
+	t.Cleanup(func() {
+		statusCheckStatus, runCommand, markRestartRequired, execCommand = oldStatus, oldRun, oldMarker, oldExec
+		installItemFunc, uninstallItemFunc = oldInstall, oldRemove
+	})
+	installItemFunc, uninstallItemFunc = installItemResult, uninstallItemResult
+	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
+	for _, tc := range []struct {
+		name, action string
+		exit         error
+		restart      Restart
+		failure      string
+		post         bool
+	}{
+		{"normal", "install", nil, "", "", true},
+		{"required", "install", testMSIExit(3010), RestartRequired, "", true},
+		{"initiated", "install", testMSIExit(1641), RestartInitiated, "", false},
+		{"failed", "install", testMSIExit(1603), "", "installer_failed", false},
+		{"marker unavailable", "update", testMSIExit(3010), RestartRequired, "", true},
+		{"post failed", "install", testMSIExit(3010), RestartRequired, "postinstall_script_failed", true},
+		{"remove", "uninstall", testMSIExit(3010), RestartRequired, "", false},
+		{"remove initiated", "uninstall", testMSIExit(1641), RestartInitiated, "", false},
+		{"remove failed", "uninstall", testMSIExit(1603), "", "uninstaller_failed", false},
+		{"exe", "install", testMSIExit(3010), "", "installer_failed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := msiItem
+			if tc.name == "exe" {
+				item = exeItem
+			}
+			item.PostScript = "exit 0"
+			marked, post := false, false
+			markRestartRequired = func() error {
+				marked = true
+				if tc.name == "marker unavailable" {
+					return errors.New("access denied")
+				}
+				return nil
+			}
+			runCommand = func(string, []string) (subprocess.Result, error) { return subprocess.Result{}, tc.exit }
+			execCommand = func(command string, args ...string) *exec.Cmd {
+				post = true
+				if tc.name == "post failed" {
+					return exec.Command(filepath.Join(t.TempDir(), "missing.exe"))
+				}
+				return fakeExecCommand(command, args...)
+			}
+			got := InstallResult(item, tc.action, "", "testdata/", false)
+			want := OutcomeSucceeded
+			if tc.failure != "" {
+				want = OutcomeFailed
+			}
+			if got.Outcome != want || got.Restart != tc.restart || got.ErrorCode != tc.failure || post != tc.post || marked != (tc.restart != "") {
+				t.Fatalf("result=%+v post=%v marked=%v", got, post, marked)
+			}
+		})
 	}
 }

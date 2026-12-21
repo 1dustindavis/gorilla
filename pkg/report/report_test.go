@@ -31,7 +31,7 @@ func TestSaveIsolatesRunsAndRetainsReportLocation(t *testing.T) {
 		{
 			ItemName: "succeeded",
 			Item:     &catalog.Item{DisplayName: "Completed installation"},
-			Result:   installer.Result{Action: "install", Outcome: installer.OutcomeSucceeded},
+			Result:   installer.Result{Action: "install", Outcome: installer.OutcomeSucceeded, Restart: installer.RestartRequired},
 		},
 		{
 			ItemName: "failed",
@@ -59,7 +59,7 @@ func TestSaveIsolatesRunsAndRetainsReportLocation(t *testing.T) {
 		t.Fatalf("incorrect completed items: %+v", saved)
 	}
 	want := []ItemResult{
-		{ItemName: "succeeded", Action: "install", Outcome: installer.OutcomeSucceeded},
+		{ItemName: "succeeded", Action: "install", Outcome: installer.OutcomeSucceeded, Restart: installer.RestartRequired},
 		{ItemName: "failed", Action: "install", Outcome: installer.OutcomeFailed, ErrorCode: "installer_failed"},
 		{ItemName: "unresolved", Action: "uninstall", Outcome: installer.OutcomeFailed, ErrorCode: "invalid_catalog_item"},
 	}

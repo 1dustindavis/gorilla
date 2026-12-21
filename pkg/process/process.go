@@ -139,6 +139,9 @@ func InstallResults(installs []string, catalogsMap map[int]map[string]catalog.It
 		state[itemName] = visitActive
 		for _, dependency := range item.Dependencies {
 			dependencyResult := execute(dependency)
+			if dependencyResult.Restart == installer.RestartInitiated {
+				return dependencyResult
+			}
 			if dependencyResult.Outcome == installer.OutcomeFailed {
 				errorCode := "dependency_failed"
 				if dependencyResult.ErrorCode == "dependency_cycle" {
@@ -166,8 +169,11 @@ func InstallResults(installs []string, catalogsMap map[int]map[string]catalog.It
 	}
 
 	for _, itemName := range installs {
-		if state[itemName] != visitDone {
-			execute(itemName)
+		if state[itemName] == visitDone {
+			continue
+		}
+		if execute(itemName).Restart == installer.RestartInitiated {
+			break
 		}
 	}
 	return results
@@ -219,6 +225,9 @@ func actionResults(items []string, action string, catalogsMap map[int]map[string
 			result.Action = action
 		}
 		results = append(results, ItemResult{ItemName: itemName, Result: result, Item: &item})
+		if result.Restart == installer.RestartInitiated {
+			break
+		}
 	}
 	return results
 }

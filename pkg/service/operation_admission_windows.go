@@ -103,6 +103,9 @@ func (sr *serviceRunner) executeManagedRunCommand(cmd Command) (CommandResponse,
 	if err != nil {
 		return CommandResponse{Status: "ok"}, &serviceManagedRunError{stage: "execution", err: err}
 	}
+	if result.RestartInitiated {
+		return CommandResponse{Status: "ok"}, nil
+	}
 	if !persistent {
 		// An operation-scoped full run may include transient policy. Targeted
 		// execution performs the persistent post-operation projection instead.

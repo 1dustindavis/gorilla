@@ -474,6 +474,7 @@ func TestTargetedRunRechecksArchitecture(t *testing.T) {
 	for _, action := range []string{"InstallItem", "RemoveItem"} {
 		cfg := targetedTestConfig(t)
 		cfg.CheckOnly = false
+		t.Cleanup(gorillalog.Close)
 		if _, err := managedItemRun(cfg, "AppB", action); !errors.Is(err, managed.ErrIneligible) {
 			t.Errorf("%s: %v", action, err)
 		}

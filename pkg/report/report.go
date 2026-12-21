@@ -24,7 +24,8 @@ type ItemResult struct {
 	ItemName  string
 	Action    string
 	Outcome   installer.Outcome
-	ErrorCode string `json:",omitempty"`
+	Restart   installer.Restart `json:",omitempty"`
+	ErrorCode string            `json:",omitempty"`
 }
 
 // Report describes the latest managed run. The legacy item lists keep their
@@ -74,6 +75,7 @@ func (r *Report) Record(results []process.ItemResult) {
 			ItemName:  entry.ItemName,
 			Action:    result.Action,
 			Outcome:   outcome,
+			Restart:   result.Restart,
 			ErrorCode: result.ErrorCode,
 		})
 		if entry.Item == nil || result.Outcome != installer.OutcomeSucceeded {

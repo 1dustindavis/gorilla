@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/1dustindavis/gorilla/pkg/managedrun"
-
+	"github.com/1dustindavis/gorilla/pkg/appcatalog"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	"github.com/1dustindavis/gorilla/pkg/installer"
+	"github.com/1dustindavis/gorilla/pkg/managedrun"
 )
 
 // executeManagedItemOperation keeps requested execution and postcondition
@@ -84,12 +84,18 @@ func (sr *serviceRunner) executeManagedItemOperationWithOwnership(ctx context.Co
 		// Reconciling from a separate fetch here could erase a valid selection.
 		result, err := sr.managedItemRun(runCfg, itemName, action)
 		if err != nil {
+			if errors.Is(err, managedrun.ErrDependencyRestart) {
+				return operationResultPayload{Outcome: appcatalog.Interrupted, Code: "execution_interrupted", DetailCode: "restart_initiated", Message: err.Error()}, nil
+			}
 			if action == actionInstallItem && errors.Is(err, managedrun.ErrIneligible) {
 				return operationResultPayload{}, errors.Join(err, removeServiceManagedInstalls(sr.cfg, []string{itemName}))
 			}
 			return operationResultPayload{}, err
 		}
 		execution = result.Execution
+		if execution.Restart == installer.RestartInitiated {
+			return operationResultPayload{Outcome: appcatalog.Unverified, Code: "verification_unavailable", DetailCode: "restart_initiated", Message: "Windows Installer initiated a restart before verification"}, nil
+		}
 		managedCompleted = true
 		if action == actionInstallItem {
 			// Install executes against persistent service configuration, so its

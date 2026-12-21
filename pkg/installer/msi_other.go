@@ -16,3 +16,5 @@ func relatedMSIProducts(string) ([]string, error) {
 func machineMSIInstalled(string) (bool, error) {
 	return false, errors.New("MSI lookup requires Windows")
 }
+
+func setRestartMarker() error { return nil }

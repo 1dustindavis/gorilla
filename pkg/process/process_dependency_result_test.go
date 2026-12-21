@@ -96,3 +96,31 @@ func TestCheckOnlyTraversesInstallDependenciesInPlannedOrder(t *testing.T) {
 		t.Fatalf("unexpected planning results: %+v", results)
 	}
 }
+
+func TestRestartDuringDependencyInstall(t *testing.T) {
+	previous := installerInstallResult
+	t.Cleanup(func() { installerInstallResult = previous })
+	msi := catalog.InstallerItem{Type: "msi", Location: "example.msi"}
+	items := map[int]map[string]catalog.Item{1: {
+		"Editor":  {Installer: msi, Dependencies: []string{"Runtime"}},
+		"Runtime": {DisplayName: "Runtime", Installer: msi},
+		"Other":   {Installer: msi},
+	}}
+	for _, restart := range []installer.Restart{installer.RestartRequired, installer.RestartInitiated} {
+		installerInstallResult = func(item catalog.Item, action, _, _ string, _ bool) installer.Result {
+			r := installer.Result{Outcome: installer.OutcomeSucceeded}
+			if item.DisplayName == "Runtime" {
+				r.Restart = restart
+			}
+			return r
+		}
+		got := InstallResults([]string{"Editor", "Other"}, items, "", "", false)
+		want := 3
+		if restart == installer.RestartInitiated {
+			want = 1
+		}
+		if len(got) != want || got[0].ItemName != "Runtime" || got[0].Result.Restart != restart {
+			t.Fatalf("restart=%s results=%+v", restart, got)
+		}
+	}
+}

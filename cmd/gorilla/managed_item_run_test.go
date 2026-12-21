@@ -433,3 +433,27 @@ func TestManagedItemRunPropagatesPreparationFailure(t *testing.T) {
 		t.Fatalf("failure result = %#v, want zero value", result)
 	}
 }
+
+func TestManagedRunStopsAfterDependencyInitiatesRestart(t *testing.T) {
+	withManagedExecutionHooks(t)
+	processCleanUpFunc = func(string) { t.Fatal("started cache cleanup during restart") }
+	cfg := targetedTestConfig(t)
+	cfg.CheckOnly = false
+	t.Cleanup(gorillalog.Close)
+	processInstallResultsFunc = func([]string, map[int]map[string]catalog.Item, string, string, bool) []process.ItemResult {
+		return []process.ItemResult{{ItemName: "Runtime", Result: installer.Result{Action: "install", Outcome: installer.OutcomeSucceeded, Restart: installer.RestartInitiated}}}
+	}
+	processUninstallResultsFunc = func([]string, map[int]map[string]catalog.Item, string, string, bool) []process.ItemResult {
+		t.Fatal("started another phase during restart")
+		return nil
+	}
+	processUpdateResultsFunc = processUninstallResultsFunc
+	result, err := executeManagedRun(cfg, true)
+	if err != nil || !result.RestartInitiated {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	_, err = executeManagedItemRun(cfg, "AppB", "InstallItem")
+	if !errors.Is(err, managed.ErrDependencyRestart) {
+		t.Fatalf("targeted install error=%v", err)
+	}
+}

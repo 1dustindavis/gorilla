@@ -120,6 +120,12 @@ Pass each MSI property as one `NAME=value` argument, even when the value contain
 
 For MSIX removal, set `uninstaller.type: msix`. No uninstaller `location` or `hash` is needed; Gorilla uses `check.appx.name` to remove the provisioned package and per-user registrations.
 
+### MSI restarts
+
+Gorilla passes `/norestart` to Windows Installer for installation, updates and removal. If the MSI succeeds and requires a restart (3010), Gorilla continues with post-install scripts and remaining items. If Windows Installer has already initiated a restart (1641), Gorilla stops the run without starting post-install scripts or further items. Gorilla does not schedule a restart.
+
+The affected item in [the run report](client-configuration.md#run-report) includes `Restart` set to `required` or `initiated`. A later post-install failure still reports the restart requirement. Gorilla also records the request in the volatile registry key `HKLM\SOFTWARE\Gorilla\RestartRequired` until Windows restarts.
+
 ### MSI removal
 
 Keep the usual `check` to detect the app. To remove a machine-wide installation without downloading the MSI, use the exact product code or the upgrade code shared across releases.

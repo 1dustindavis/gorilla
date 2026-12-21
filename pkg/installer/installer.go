@@ -51,6 +51,7 @@ type Result struct {
 	ItemName  string
 	Action    string
 	Outcome   Outcome
+	Restart   Restart
 	ErrorCode string
 	Message   string
 }
@@ -91,11 +92,16 @@ func runCMDInDir(command string, arguments []string, dir string) (subprocess.Res
 	stderr.Flush()
 	gorillalog.Debug("--------------------")
 	logCommandTruncation(result)
-	if err != nil {
+	if commandFailed(command, err) {
 		gorillalog.Warn("command:", command, arguments)
 		gorillalog.Warn("Command error:", err)
 	}
 	return result, err
+}
+
+// Keep the original exit error for InstallResult to record the restart.
+func commandFailed(command string, err error) bool {
+	return err != nil && (command != commandMsi || msiRestart(err) == "")
 }
 
 func logCommandResult(result subprocess.Result) {
@@ -301,7 +307,7 @@ func runInstall(item catalog.Item, absFile string, runner commandRunner) (string
 	result, errOut := runner(installCmd, installArgs)
 
 	// Write success/failure event to log
-	if errOut != nil {
+	if commandFailed(installCmd, errOut) {
 		gorillalog.Warn(item.DisplayName, item.Version, "Installation FAILED")
 	} else {
 		gorillalog.Info(item.DisplayName, item.Version, "Installation SUCCESSFUL")
@@ -433,7 +439,7 @@ func runUninstall(item catalog.Item, target string, runner commandRunner) (strin
 	result, errOut := runner(uninstallCmd, uninstallArgs)
 
 	// Write success/failure event to log
-	if errOut != nil {
+	if commandFailed(uninstallCmd, errOut) {
 		gorillalog.Warn(item.DisplayName, item.Version, "Uninstallation FAILED")
 	} else {
 		gorillalog.Info(item.DisplayName, item.Version, "Uninstallation SUCCESSFUL")
@@ -599,13 +605,13 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 			} else {
 				_, err = installItemFunc(item, urlPackages+item.Installer.Location, cachePath)
 			}
-			if err != nil {
+			if err = result.handleMSIExit(item.Installer.Type, err); err != nil {
 				gorillalog.Warn("Installation error:", err)
 				return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: resultErrorCode(err, "installer_failed"), Message: fmt.Sprintf("Installation error: %v", err)}
 			}
 
 			// Run PostInstall_Script if needed
-			if item.PostScript != "" || item.PostScriptFile != nil {
+			if result.Restart != RestartInitiated && (item.PostScript != "" || item.PostScriptFile != nil) {
 				gorillalog.Info("Running Post-Install script for", item.DisplayName)
 				postScriptSuccess, err := postinstallScript(item, cachePath)
 				if !postScriptSuccess {
@@ -614,7 +620,7 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 						msg = fmt.Sprintf("%s: %v", msg, err)
 					}
 					gorillalog.Warn(msg)
-					return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "postinstall_script_failed", Message: msg}
+					return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "postinstall_script_failed", Message: msg, Restart: result.Restart}
 				}
 			}
 		}
@@ -635,7 +641,7 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 			} else {
 				_, err = uninstallItemFunc(item, urlPackages+item.Uninstaller.Location, cachePath)
 			}
-			if err != nil {
+			if err = result.handleMSIExit(item.Uninstaller.Type, err); err != nil {
 				gorillalog.Warn("Uninstallation error:", err)
 				return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: resultErrorCode(err, "uninstaller_failed"), Message: fmt.Sprintf("Uninstallation error: %v", err)}
 			}

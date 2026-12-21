@@ -3,8 +3,14 @@
 package installer
 
 import (
+	"errors"
+	"fmt"
 	"os/exec"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 func TestQuoteMSIProperties(t *testing.T) {
@@ -39,5 +45,39 @@ func TestQuoteMSIProperties(t *testing.T) {
 				t.Fatalf("msiexec command line = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestVolatileRestartMarker(t *testing.T) {
+	path := fmt.Sprintf(`Software\GorillaRestartTest-%d`, time.Now().UnixNano())
+	parent, _, err := registry.CreateKey(registry.CURRENT_USER, path, registry.ALL_ACCESS|registry.WOW64_64KEY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.DeleteKey(registry.CURRENT_USER, path)
+	defer parent.Close()
+	defer registry.DeleteKey(parent, "RestartRequired")
+	for range 2 {
+		if err := createRestartMarker(parent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A volatile key cannot have a persistent child.
+	child, _, err := registry.CreateKey(parent, `RestartRequired\Persistent`, registry.READ|registry.WOW64_64KEY)
+	if err == nil {
+		child.Close()
+		registry.DeleteKey(parent, `RestartRequired\Persistent`)
+	}
+	if !errors.Is(err, windows.ERROR_CHILD_MUST_BE_VOLATILE) {
+		t.Fatalf("persistent child error = %v", err)
+	}
+}
+
+func TestWindowsMSIExitCodes(t *testing.T) {
+	for code, want := range map[string]Restart{"3010": RestartRequired, "1641": RestartInitiated, "1603": ""} {
+		err := exec.Command("cmd.exe", "/d", "/c", "exit", code).Run()
+		if err == nil || msiRestart(err) != want || commandFailed(commandMsi, err) != (want == "") || !commandFailed("other.exe", err) {
+			t.Fatalf("code=%s error=%v restart=%q", code, err, msiRestart(err))
+		}
 	}
 }

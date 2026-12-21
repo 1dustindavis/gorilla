@@ -1,10 +1,12 @@
 package installer
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
+	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 )
 
 // An upgrade code can span multiple editions or architectures. Never pick
@@ -38,4 +40,42 @@ func resolveMSIProduct(u catalog.InstallerItem, related func(string) ([]string, 
 		return "", fmt.Errorf("no installed machine-wide MSI product matches %s", code)
 	}
 	return match, nil
+}
+
+type Restart string
+
+const (
+	RestartRequired  Restart = "required"
+	RestartInitiated Restart = "initiated"
+)
+
+// Windows Installer reports these two successful outcomes as nonzero exits.
+func msiRestart(err error) Restart {
+	var exit interface{ ExitCode() int }
+	if errors.As(err, &exit) {
+		switch exit.ExitCode() {
+		case 3010:
+			return RestartRequired
+		case 1641:
+			return RestartInitiated
+		}
+	}
+	return ""
+}
+
+var markRestartRequired = setRestartMarker
+
+func (r *Result) handleMSIExit(kind string, err error) error {
+	if kind != "msi" || err == nil {
+		return err
+	}
+	r.Restart = msiRestart(err)
+	if r.Restart == "" {
+		return err
+	}
+	gorillalog.Info(r.ItemName, "MSI", r.Action, "succeeded, restart", r.Restart, err)
+	if markerErr := markRestartRequired(); markerErr != nil {
+		gorillalog.Warn("Unable to record MSI restart requirement:", markerErr)
+	}
+	return nil
 }

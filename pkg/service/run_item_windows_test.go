@@ -284,3 +284,21 @@ func TestExecuteManagedItemOperationFallsBackToManagedRun(t *testing.T) {
 		t.Fatalf("fallback full run should rely on verified no-op evidence, got %+v", result)
 	}
 }
+
+func TestTargetedMSIRestartSkipsVerification(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want appcatalog.Outcome
+	}{
+		{nil, appcatalog.Unverified},
+		{managed.ErrDependencyRestart, appcatalog.Interrupted},
+	} {
+		sr := newServiceRunner(config.Configuration{AppDataPath: t.TempDir()}, nil, func(config.Configuration, string, string) (managed.ItemRunResult, error) {
+			return managed.ItemRunResult{Execution: installer.Result{Outcome: installer.OutcomeSucceeded, Restart: installer.RestartInitiated}}, tc.err
+		})
+		got, err := sr.executeManagedItemOperation(context.Background(), actionInstallItem, "Example", CommandResponse{})
+		if err != nil || got.Outcome != tc.want || got.DetailCode != "restart_initiated" {
+			t.Fatalf("result=%+v err=%v", got, err)
+		}
+	}
+}

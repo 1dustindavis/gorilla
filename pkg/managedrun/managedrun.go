@@ -9,6 +9,8 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 )
 
+var ErrDependencyRestart = errors.New("dependency initiated a restart before the requested install")
+
 var ErrIneligible = errors.New("requested item no longer eligible under current manifest policy")
 
 // PreparedContext is the effective repository state prepared for one managed
@@ -26,7 +28,8 @@ type PreparedContext struct {
 // operation-scoped or transient. Build/import modes do not prepare repository
 // execution state and therefore return the zero value.
 type RunResult struct {
-	Prepared PreparedContext
+	Prepared         PreparedContext
+	RestartInitiated bool
 }
 
 // ItemRunResult combines targeted execution evidence with the exact prepared

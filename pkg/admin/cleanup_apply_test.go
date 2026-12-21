@@ -457,3 +457,44 @@ func TestApplyCleanupOnlyRemovesDirectoriesMadeEmptyByCandidates(t *testing.T) {
 	assertPathMissing(t, filepath.Join(repo, "packages", "removed"))
 	assertPathExists(t, unrelatedEmpty)
 }
+
+func TestCleanupRetainsEachArchitecture(t *testing.T) {
+	repo := t.TempDir()
+	writeRepositoryManifest(t, repo, "main.yaml", "managed_installs: [Chrome]\n")
+	for _, arch := range []string{"amd64", "arm64"} {
+		writePackageInfo(t, repo, arch+".yaml", "item_name: "+arch+"Runtime\ncatalog: base\nversion: 1\n")
+		for _, v := range []string{"1", "2", "3"} {
+			if arch == "arm64" && v == "3" {
+				continue
+			}
+			name := arch + v
+			writePackageInfo(t, repo, name+".yaml", "item_name: Chrome\ncatalog: base\nversion: "+v+"\nsupported_architectures: ["+arch+"]\ndependencies: ["+arch+"Runtime]\ninstaller: {type: exe, location: packages/"+name+".exe}\n")
+			writeRepositoryAsset(t, repo, "packages/"+name+".exe", name)
+		}
+	}
+	for _, keep := range []int{2, 1} {
+		plan, err := PlanCleanup(repo, CleanupOptions{Keep: keep})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ApplyCleanup(plan); err != nil {
+			t.Fatal(err)
+		}
+		items := readCatalog(t, repo, "base")
+		for arch, want := range map[string]string{"amd64": "3", "arm64": "2"} {
+			if items[arch+"Runtime"].Version != "1" || items["Chrome"].ForArchitecture(arch).Version != want {
+				t.Fatalf("lost %s build or dependency", arch)
+			}
+			assertPathExists(t, filepath.Join(repo, "packages", arch+want+".exe"))
+		}
+		assertPathMissing(t, filepath.Join(repo, "packages", "amd641.exe"))
+		for _, file := range []string{"amd642.exe", "arm641.exe"} {
+			path := filepath.Join(repo, "packages", file)
+			if keep == 2 {
+				assertPathExists(t, path)
+			} else {
+				assertPathMissing(t, path)
+			}
+		}
+	}
+}

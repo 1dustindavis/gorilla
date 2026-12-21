@@ -35,23 +35,42 @@ version: 145.0.7632.76
 
 `item_name`, `catalog`, and `version` are required. Gorilla does not infer them from `display_name` or the filename. Catalog names cannot contain path separators, `..`, or platform-specific path syntax.
 
-You can keep older package-info versions for the same item. For each `(catalog, item_name)`, Gorilla compares the versions and publishes only the newest one. Filenames and filesystem order do not affect which version is selected.
-
-For example, these records may coexist:
-
-```text
-packages-info/chrome-143.yaml
-packages-info/chrome-144.yaml
-packages-info/chrome-145.yaml
-```
-
-If they use the same `catalog` and `item_name`, only the newest version is written to the generated catalog. The package-info files stay in place.
+You can keep older package-info files. Gorilla publishes the newest compatible
+version of each item per catalog, regardless of filename or file order.
 
 Versions must use dotted numbers such as `1`, `1.0`, `24.09`, `2.47.1`, or `145.0.7632.76`. Values such as `latest`, `stable`, `1.2-beta`, `v2.4.1`, or `2026-Q3` are not supported.
 
-Trailing zeros do not affect ordering, so `1`, `1.0`, and `1.0.0` compare as the same version. Do not create separate package-info records for equivalent versions; Gorilla treats that as an error.
+### Architecture variants
 
-A duplicate `(catalog, item_name, version)` is also an error. If any package-info record is invalid, the build stops without replacing the current catalogs.
+For two Chrome installers, use the same name in both files and put `Chrome`
+in your manifest once. Each file has its own installer, hash and checks.
+
+```yaml
+# chrome-x64.yaml
+item_name: Chrome
+catalog: base
+version: "145.0"
+supported_architectures: [amd64]
+```
+
+```yaml
+# chrome-arm.yaml
+item_name: Chrome
+catalog: base
+version: "145.0"
+supported_architectures: [arm64]
+```
+
+If only x64 gets version 146, Arm devices still get 145. Builds at the
+same version (including `145` and `145.0`) must cover different architectures.
+An overlap stops the build before it replaces any catalogs.
+
+**Upgrade clients and admin tools first.** Older cleanup tools can delete a
+build another architecture still needs. Check older package-info files too.
+Omitting `supported_architectures` makes that build eligible on every device.
+
+The builder writes `architecture_variants` only when multiple builds win.
+Keep using one file per build in `packages-info`.
 
 Gorilla builds the new catalogs in a temporary directory first. It replaces `catalogs/` only after the full build succeeds.
 
@@ -85,9 +104,9 @@ gorilla admin cleanup --apply
 gorilla admin cleanup --repo /srv/gorilla --keep 3 --apply
 ```
 
-If `--repo` is omitted, Gorilla uses the current working directory. `--keep` defaults to `3` versions per active item, including the current version. Cleanup only previews changes unless `--apply` is provided.
+If `--repo` is omitted, Gorilla uses the current working directory. `--keep` defaults to `3` versions per active item and architecture, including the current version. Cleanup only previews changes unless `--apply` is provided.
 
-Cleanup checks every manifest under `manifests/`, then follows package dependencies. An item is active if any manifest or active dependency references it. Gorilla keeps the newest `--keep` versions of each active item and marks older versions as superseded. Items that are not referenced are abandoned, regardless of `--keep`.
+Cleanup checks every manifest under `manifests/`, then follows dependencies from every current build. An item is active if any manifest or active dependency references it. Gorilla keeps the newest `--keep` versions per architecture. A shared file stays as long as any architecture needs it. Items that are not referenced are abandoned, regardless of `--keep`.
 
 Upgrade every copy of Gorilla that builds or cleans up the repository before using [additional files or script files](catalogs.md#additional-files). Older builds can drop those keys from generated catalogs. Older cleanup commands can delete the files.
 

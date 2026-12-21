@@ -257,3 +257,32 @@ func TestArchitectureYAML(t *testing.T) {
 		}
 	}
 }
+
+func TestMalformedArchitectureVariants(t *testing.T) {
+	for _, input := range []string{"null", "[]", "[null]", "[{}]", "[{supported_architectures: [amd64]}, {supported_architectures: [amd64]}]", "[{architecture_variants: []}]", "[{supported_architectures: [amd64]}]\ninstaller: {type: exe}"} {
+		var item Item
+		if err := yaml.Unmarshal([]byte("architecture_variants: "+input), &item); err == nil {
+			t.Errorf("accepted %s", input)
+		}
+	}
+}
+
+func TestVariantYAMLRoundTrip(t *testing.T) {
+	want := Item{ArchitectureVariants: []Item{
+		{SupportedArchitectures: []string{"amd64"}, Version: "2", Installer: InstallerItem{Type: "exe", Location: "x64.exe"}},
+		{SupportedArchitectures: []string{"arm64"}, Version: "1", Installer: InstallerItem{Type: "exe", Location: "arm.exe"}},
+	}}
+	data, err := yaml.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Item
+	if err := yaml.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		if got.ForArchitecture(arch).Installer.Location != want.ForArchitecture(arch).Installer.Location {
+			t.Fatalf("lost %s build", arch)
+		}
+	}
+}

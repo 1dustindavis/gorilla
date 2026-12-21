@@ -128,13 +128,13 @@ func planCleanup(repoPath string, options CleanupOptions) (CleanupPlan, error) {
 			Versions: make([]CleanupVersion, 0, len(group)),
 		}
 
-		for i, record := range group {
+		for _, record := range group {
 			disposition := VersionAbandoned
 			if isLive {
 				switch {
-				case i == 0:
+				case record.Rank == 0:
 					disposition = VersionCurrent
-				case i < options.Keep:
+				case record.Rank < options.Keep:
 					disposition = VersionRetained
 				default:
 					disposition = VersionSuperseded
@@ -223,7 +223,12 @@ func determineLiveItems(groups map[packageInfoKey][]packageInfoRecord, roots []s
 			if len(group) == 0 {
 				continue
 			}
-			dependencies := append([]string(nil), group[0].Item.Dependencies...)
+			var dependencies []string
+			for _, record := range group {
+				if record.Rank == 0 {
+					dependencies = append(dependencies, record.Item.Dependencies...)
+				}
+			}
 			for i := range dependencies {
 				dependencies[i] = strings.TrimSpace(dependencies[i])
 			}

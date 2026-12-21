@@ -50,9 +50,14 @@ If the architecture is unknown or isn’t listed, Gorilla hides the item in
 App Catalog and skips installs, updates and removals. Installs that need
 a skipped dependency fail.
 
-Use separate item names for different builds. Gorilla won’t try another
-catalog for a match. Upgrade both the builder and clients before relying
-on this setting. Older builders can drop it and older clients ignore it.
+Have separate x64 and Arm installers? Give both package-info files the same
+item name and list the [architectures each supports](repo-admin-tools.md#architecture-variants).
+Use that name once in the manifest. Gorilla picks the matching build within
+the first applicable catalog. A mismatch never switches catalogs.
+
+Upgrade the builder, cleanup tool and clients before using variants.
+Older clients ignore restrictions on single builds and can skip a multi-build
+entry or fall through to another catalog.
 
 ## Status checks
 

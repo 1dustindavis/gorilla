@@ -16,6 +16,7 @@ import (
 
 // Item contains an individual entry from the catalog
 type Item struct {
+	ArchitectureVariants   []Item   `yaml:"architecture_variants,omitempty" json:"-"`
 	SupportedArchitectures []string `yaml:"supported_architectures,omitempty" json:"supported_architectures,omitempty"`
 
 	Dependencies   []string      `yaml:"dependencies"`
@@ -33,10 +34,24 @@ type Item struct {
 	PostScriptFile *FileRef      `yaml:"postinstall_script_file,omitempty" json:",omitempty"`
 }
 
+// MarshalYAML leaves no top-level actions for older clients to execute.
+func (item Item) MarshalYAML() (any, error) {
+	if item.ArchitectureVariants != nil {
+		return map[string][]Item{"architecture_variants": item.ArchitectureVariants}, nil
+	}
+	type plain Item
+	return plain(item), nil
+}
+
 // UnmarshalYAML distinguishes omission from YAML nulls, which the decoder
 // otherwise silently drops from slices. Package-info inlines this same item.
 func (item *Item) UnmarshalYAML(node *yaml.Node) error {
+	return item.decode(node, true)
+}
+
+func (item *Item) decode(node *yaml.Node, allowVariants bool) error {
 	var field struct {
+		Variants      yaml.Node `yaml:"architecture_variants"`
 		Architectures yaml.Node `yaml:"supported_architectures"`
 	}
 	if err := node.Decode(&field); err != nil {
@@ -53,8 +68,64 @@ func (item *Item) UnmarshalYAML(node *yaml.Node) error {
 			}
 		}
 	}
+	if field.Variants.Kind != 0 {
+		if !allowVariants || len(node.Content) != 2 || field.Variants.Kind != yaml.SequenceNode || len(field.Variants.Content) == 0 {
+			return errors.New("architecture_variants must be a nonempty list and the only item field")
+		}
+		*item = Item{}
+		var seen []string
+		for _, child := range field.Variants.Content {
+			var variant Item
+			if child.Kind != yaml.MappingNode {
+				return errors.New("expected a mapping for each architecture variant")
+			}
+			if err := variant.decode(child, false); err != nil {
+				return err
+			}
+			if variant.SupportedArchitectures == nil {
+				return errors.New("each architecture variant requires supported_architectures")
+			}
+			if err := variant.ValidateArchitectures(); err != nil {
+				return err
+			}
+			for _, arch := range variant.SupportedArchitectures {
+				if slices.Contains(seen, arch) {
+					return fmt.Errorf("overlapping architecture_variants for %s", arch)
+				}
+				seen = append(seen, arch)
+			}
+			item.ArchitectureVariants = append(item.ArchitectureVariants, variant)
+		}
+		return nil
+	}
 	type plain Item
 	return node.Decode((*plain)(item))
+}
+
+var knownArchitectures = []string{"amd64", "arm64", "x86"}
+
+// Architectures expands an unrestricted package for build and cleanup.
+func (item Item) Architectures() []string {
+	if item.SupportedArchitectures == nil {
+		return slices.Clone(knownArchitectures)
+	}
+	return item.SupportedArchitectures
+}
+
+// ForArchitecture selects an entire definition, including checks and removal.
+// A miss keeps the restriction but no executable action.
+func (item Item) ForArchitecture(arch string) Item {
+	if item.ArchitectureVariants == nil {
+		return item
+	}
+	var allowed []string
+	for _, variant := range item.ArchitectureVariants {
+		if slices.Contains(variant.SupportedArchitectures, arch) {
+			return variant
+		}
+		allowed = append(allowed, variant.SupportedArchitectures...)
+	}
+	return Item{SupportedArchitectures: allowed}
 }
 
 // ValidateArchitectures uses the same native machine names as manifest facts.
@@ -64,9 +135,7 @@ func (item Item) ValidateArchitectures() error {
 		return errors.New("supported_architectures must be nonempty or omitted")
 	}
 	for i, arch := range arches {
-		switch arch {
-		case "amd64", "arm64", "x86":
-		default:
+		if !slices.Contains(knownArchitectures, arch) {
 			return fmt.Errorf("invalid supported_architectures entry %q", arch)
 		}
 		if slices.Contains(arches[:i], arch) {
@@ -78,6 +147,9 @@ func (item Item) ValidateArchitectures() error {
 
 // Compatible checks the selected definition without looking at lower-priority catalogs.
 func (item Item) Compatible() bool {
+	if item.ArchitectureVariants != nil {
+		return false
+	}
 	if item.SupportedArchitectures == nil {
 		return true
 	}

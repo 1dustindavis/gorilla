@@ -160,3 +160,23 @@ func TestArchitectureSkipsBeforeDetectionAndBlocksDependents(t *testing.T) {
 		t.Fatalf("parent not blocked: %+v", results)
 	}
 }
+
+func TestResolveArchitectureVariants(t *testing.T) {
+	arch, _ := facts.NativeArchitecture()
+	other := "arm64"
+	if arch == other {
+		other = "amd64"
+	}
+	exe := catalog.InstallerItem{Type: "exe", Location: "app.exe"}
+	variant := catalog.Item{Installer: exe, SupportedArchitectures: []string{other}}
+	catalogs := map[int]map[string]catalog.Item{1: {"App": {ArchitectureVariants: []catalog.Item{variant}}}, 2: {"App": {Installer: exe}}}
+	if item, key, ok := ResolveItem("App", catalogs); !ok || key != 1 || item.Compatible() {
+		t.Fatal("fell through to another catalog")
+	}
+	if arch != "unknown" {
+		catalogs[1]["App"] = catalog.Item{ArchitectureVariants: []catalog.Item{variant, {Installer: exe, Version: "2", SupportedArchitectures: []string{arch}}}}
+		if item, key, ok := ResolveItem("App", catalogs); !ok || key != 1 || item.Version != "2" || !item.Compatible() {
+			t.Fatal("native variant not selected")
+		}
+	}
+}

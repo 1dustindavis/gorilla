@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
+	"github.com/1dustindavis/gorilla/pkg/facts"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
 	"github.com/1dustindavis/gorilla/pkg/installer"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
@@ -34,6 +35,17 @@ func ResolveItem(itemName string, catalogsMap map[int]map[string]catalog.Item) (
 	// missing item can be distinguished from an unusable one in diagnostics.
 	for _, k := range keys {
 		if item, exists := catalogsMap[k][itemName]; exists {
+			if item.ArchitectureVariants != nil {
+				arch, err := facts.NativeArchitecture()
+				if err != nil {
+					arch = "unknown"
+				}
+				item = item.ForArchitecture(arch)
+				// A mismatch must not expose a lower-priority catalog.
+				if !item.Compatible() {
+					return item, k, true
+				}
+			}
 			validInstallItem := (item.Installer.Type != "" && item.Installer.Location != "")
 			if validInstallItem || item.CanUninstall() {
 				return item, k, true

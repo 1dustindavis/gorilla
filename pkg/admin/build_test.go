@@ -287,3 +287,76 @@ func TestBuildCatalogsSupportedArchitectures(t *testing.T) {
 		}
 	}
 }
+
+func TestArchitectureVariants(t *testing.T) {
+	repo := t.TempDir()
+	const common = "item_name: Chrome\ncatalog: base\nversion: 1\n"
+	for _, arch := range []string{"amd64", "arm64"} {
+		writePackageInfo(t, repo, arch+".yaml", common+"supported_architectures: ["+arch+"]\ninstaller: {type: msi, location: "+arch+".msi}\nuninstaller: {type: exe, location: remove-"+arch+".exe}\ncheck: {registry: {name: "+arch+"}}\n")
+	}
+	if _, err := BuildCatalogs(repo); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.FileServer(http.Dir(repo)))
+	defer server.Close()
+	loaded, err := catalog.Get(config.Configuration{URL: server.URL + "/", Catalogs: []string{"base"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := loaded[1]["Chrome"]
+	for _, arch := range []string{"amd64", "arm64"} {
+		got := entry.ForArchitecture(arch)
+		if got.Version != "1" || got.Installer.Location != arch+".msi" || got.Uninstaller.Location != "remove-"+arch+".exe" || got.Check.Registry.Name != arch {
+			t.Fatalf("%s: %#v", arch, got)
+		}
+	}
+	if entry.ForArchitecture("x86").Installer.Location != "" {
+		t.Fatal("unexpected x86 fallback")
+	}
+	path := filepath.Join(repo, "catalogs", "base.yaml")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An older reader ignores the new key and sees no installer or remover.
+	var legacy map[string]struct{ Installer, Uninstaller catalog.InstallerItem }
+	if err := yaml.Unmarshal(before, &legacy); err != nil || legacy["Chrome"].Installer.Type != "" || legacy["Chrome"].Uninstaller.Type != "" {
+		t.Fatalf("unsafe legacy entry: %v %v", legacy, err)
+	}
+	for _, conflict := range []string{common, common + "supported_architectures: [arm64, x86]\n", strings.Replace(common, "1", "1.0", 1) + "supported_architectures: [amd64]\n"} {
+		writePackageInfo(t, repo, "conflict.yaml", conflict)
+		if _, err := BuildCatalogs(repo); err == nil {
+			t.Fatal("accepted overlapping records")
+		}
+		if _, err := PlanCleanup(repo, CleanupOptions{Keep: 1}); err == nil {
+			t.Fatal("planned ambiguous cleanup")
+		}
+		if after, err := os.ReadFile(path); err != nil || string(before) != string(after) {
+			t.Fatal("catalog replaced on conflict")
+		}
+	}
+}
+
+func TestSharedBuildKeepsOnlyWinningArchitectures(t *testing.T) {
+	repo := t.TempDir()
+	const common = "item_name: App\ncatalog: base\n"
+	writePackageInfo(t, repo, "all.yaml", common+"version: 1\n")
+	writePackageInfo(t, repo, "both.yaml", common+"version: 2\nsupported_architectures: [arm64, amd64]\n")
+	writePackageInfo(t, repo, "amd.yaml", common+"version: 3\nsupported_architectures: [amd64]\n")
+	if _, err := BuildCatalogs(repo); err != nil {
+		t.Fatal(err)
+	}
+	entry := readCatalog(t, repo, "base")["App"]
+	for arch, want := range map[string]string{"amd64": "3", "arm64": "2", "x86": "1"} {
+		if got := entry.ForArchitecture(arch); got.Version != want || strings.Join(got.SupportedArchitectures, ",") != arch {
+			t.Errorf("%s: %#v", arch, got)
+		}
+	}
+	writePackageInfo(t, repo, "universal.yaml", common+"version: 4\n")
+	if _, err := BuildCatalogs(repo); err != nil {
+		t.Fatal(err)
+	}
+	if got := readCatalog(t, repo, "base")["App"]; got.ArchitectureVariants != nil || got.SupportedArchitectures != nil || got.Version != "4" {
+		t.Fatalf("lost flat format: %#v", got)
+	}
+}

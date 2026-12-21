@@ -8,6 +8,7 @@ using Gorilla.UI.Core.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
+using Microsoft.Win32;
 using Windows.ApplicationModel;
 
 namespace Gorilla.UI.App
@@ -37,7 +38,7 @@ namespace Gorilla.UI.App
             RootFrame.Navigated += RootFrame_Navigated;
             Activated += MainWindow_Activated;
             Closed += MainWindow_Closed;
-            UpdateCatalogFreshnessPresentation();
+            UpdateShellStatus();
             UpdateInfrastructureWarningPresentation();
             RootFrame.Navigate(typeof(HomePage));
         }
@@ -151,7 +152,7 @@ namespace Gorilla.UI.App
         {
             if (e.PropertyName == nameof(HomeViewModel.CatalogState))
             {
-                UpdateCatalogFreshnessPresentation();
+                UpdateShellStatus();
             }
             else if (e.PropertyName == nameof(HomeViewModel.InfrastructureWarning))
             {
@@ -163,12 +164,30 @@ namespace Gorilla.UI.App
         {
             if (args.WindowActivationState != WindowActivationState.Deactivated)
             {
-                UpdateCatalogFreshnessPresentation();
+                UpdateShellStatus();
             }
         }
 
-        private void UpdateCatalogFreshnessPresentation()
+        private static bool IsRestartRequired()
         {
+            try
+            {
+                // Gorilla's volatile marker belongs to this boot, independent of cached catalog data.
+                using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using var marker = machine.OpenSubKey(@"SOFTWARE\Gorilla\RestartRequired");
+                return marker is not null;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+            {
+                // An unreadable marker must not prevent the catalog from opening.
+                return false;
+            }
+        }
+
+        private void UpdateShellStatus()
+        {
+            RestartRequiredBanner.Visibility = IsRestartRequired() ? Visibility.Visible : Visibility.Collapsed;
+
             var state = _viewModel.CatalogState;
             var now = DateTimeOffset.Now;
             var culture = CultureInfo.CurrentCulture;

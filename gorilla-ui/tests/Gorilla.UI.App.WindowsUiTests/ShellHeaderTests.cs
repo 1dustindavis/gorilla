@@ -1,4 +1,5 @@
 using FlaUI.Core.AutomationElements;
+using Microsoft.Win32;
 using Xunit;
 
 namespace Gorilla.UI.App.WindowsUiTests;
@@ -6,6 +7,42 @@ namespace Gorilla.UI.App.WindowsUiTests;
 public sealed class ShellHeaderTests
 {
     private const string FixtureItemName = "Ps1V1";
+
+    [Fact]
+    [Trait("E2EPhase", "Healthy")]
+    public void RestartNoticeFollowsMachineMarkerAcrossPages()
+    {
+        RunWithDiagnostics(nameof(RestartNoticeFollowsMachineMarkerAcrossPages), session =>
+        {
+            var shell = new CatalogShellDriver(session);
+            shell.WaitForRefreshComplete();
+            AssertAbsent(session, "RestartRequiredText");
+
+            using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var gorilla = machine.CreateSubKey(@"SOFTWARE\Gorilla");
+            // Never clear a real restart request on the test machine.
+            using var existing = gorilla.OpenSubKey("RestartRequired");
+            Assert.Null(existing);
+            gorilla.CreateSubKey("RestartRequired", true, RegistryOptions.Volatile).Dispose();
+            try
+            {
+                shell.Refresh();
+                var notice = session.WaitFor(() => ById(session, "RestartRequiredText"));
+                Assert.Equal("Restart required", notice.Name);
+                session.WaitFor(() => ById(session, "ActivityNavigationButton")?.AsButton()).Invoke();
+                _ = session.WaitFor(() => ById(session, "ActivityPageRoot"));
+                AssertPresent(session, "RestartRequiredText");
+                shell.WaitForRefreshComplete();
+            }
+            finally
+            {
+                gorilla.DeleteSubKey("RestartRequired");
+            }
+
+            shell.Refresh();
+            AssertAbsent(session, "RestartRequiredText");
+        });
+    }
 
     [Fact]
     [Trait("E2EPhase", "Healthy")]

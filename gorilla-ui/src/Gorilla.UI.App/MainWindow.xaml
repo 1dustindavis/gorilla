@@ -13,7 +13,7 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid RowDefinitions="Auto,Auto,Auto,*">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
         <Grid Padding="20,6,20,4" ColumnDefinitions="*,Auto">
             <Grid x:Name="PageHeaderContext" Margin="0,0,12,0" VerticalAlignment="Center">
                 <Grid
@@ -185,9 +185,28 @@
             </StackPanel>
         </Border>
 
+        <Border
+            x:Name="RestartRequiredBanner"
+            Grid.Row="3"
+            Margin="20,0,20,4"
+            Padding="10,8"
+            CornerRadius="6"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+            BorderThickness="3,0,0,0"
+            Visibility="Collapsed">
+            <TextBlock
+                Text="Restart required"
+                FontWeight="SemiBold"
+                TextWrapping="Wrap"
+                controls:LiveRegionAnnouncer.IsEnabled="True"
+                AutomationProperties.AutomationId="RestartRequiredText"
+                AutomationProperties.LiveSetting="Polite" />
+        </Border>
+
         <Frame
             x:Name="RootFrame"
-            Grid.Row="3"
+            Grid.Row="4"
             AutomationProperties.AutomationId="NavigationFrame"
             AutomationProperties.Name="App Catalog content" />
     </Grid>

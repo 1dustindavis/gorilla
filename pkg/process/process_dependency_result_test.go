@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
+	"github.com/1dustindavis/gorilla/pkg/facts"
 	"github.com/1dustindavis/gorilla/pkg/installer"
 )
 
@@ -121,6 +122,61 @@ func TestRestartDuringDependencyInstall(t *testing.T) {
 		}
 		if len(got) != want || got[0].ItemName != "Runtime" || got[0].Result.Restart != restart {
 			t.Fatalf("restart=%s results=%+v", restart, got)
+		}
+	}
+}
+
+func TestArchitectureSkipsBeforeDetectionAndBlocksDependents(t *testing.T) {
+	previous := installerInstallResult
+	t.Cleanup(func() { installerInstallResult = previous })
+	installerInstallResult = func(item catalog.Item, action, _, _ string, _ bool) installer.Result {
+		t.Fatalf("unexpected %s of %s", action, item.DisplayName)
+		return installer.Result{}
+	}
+	arch, _ := facts.NativeArchitecture()
+	other := "arm64"
+	if arch == other {
+		other = "amd64"
+	}
+	exe := catalog.InstallerItem{Type: "exe", Location: "setup.exe"}
+	catalogs := map[int]map[string]catalog.Item{
+		1: {
+			"App":    {Installer: exe, Uninstaller: exe, SupportedArchitectures: []string{other}, Dependencies: []string{"Child"}},
+			"Child":  {Installer: exe},
+			"Parent": {Installer: exe, Dependencies: []string{"App"}},
+		},
+		2: {"App": {Installer: exe, Uninstaller: exe}},
+	}
+	for _, checkOnly := range []bool{false, true} {
+		for _, run := range []func([]string, map[int]map[string]catalog.Item, string, string, bool) []ItemResult{InstallResults, UpdateResults, UninstallResults} {
+			results := run([]string{"App"}, catalogs, "", "", checkOnly)
+			if len(results) != 1 || results[0].Result.Outcome != installer.OutcomeSkipped || results[0].Result.ErrorCode != "unsupported_architecture" {
+				t.Fatalf("unexpected results: %+v", results)
+			}
+		}
+	}
+	results := InstallResults([]string{"App", "Parent"}, catalogs, "", "", false)
+	if len(results) != 2 || results[1].Result.ErrorCode != "dependency_failed" {
+		t.Fatalf("parent not blocked: %+v", results)
+	}
+}
+
+func TestResolveArchitectureVariants(t *testing.T) {
+	arch, _ := facts.NativeArchitecture()
+	other := "arm64"
+	if arch == other {
+		other = "amd64"
+	}
+	exe := catalog.InstallerItem{Type: "exe", Location: "app.exe"}
+	variant := catalog.Item{Installer: exe, SupportedArchitectures: []string{other}}
+	catalogs := map[int]map[string]catalog.Item{1: {"App": {ArchitectureVariants: []catalog.Item{variant}}}, 2: {"App": {Installer: exe}}}
+	if item, key, ok := ResolveItem("App", catalogs); !ok || key != 1 || item.Compatible() {
+		t.Fatal("fell through to another catalog")
+	}
+	if arch != "unknown" {
+		catalogs[1]["App"] = catalog.Item{ArchitectureVariants: []catalog.Item{variant, {Installer: exe, Version: "2", SupportedArchitectures: []string{arch}}}}
+		if item, key, ok := ResolveItem("App", catalogs); !ok || key != 1 || item.Version != "2" || !item.Compatible() {
+			t.Fatal("native variant not selected")
 		}
 	}
 }

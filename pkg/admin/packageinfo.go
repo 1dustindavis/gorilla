@@ -16,6 +16,9 @@ type packageInfoRecord struct {
 	ItemName string
 	Catalog  string
 	Item     catalog.Item
+	// A shared installer stays live while any architecture needs it.
+	Rank       int
+	CurrentFor []string
 }
 
 type packageInfoYAML struct {
@@ -25,9 +28,10 @@ type packageInfoYAML struct {
 }
 
 type packageInfoIdentity struct {
-	Catalog  string
-	ItemName string
-	Version  string
+	Architecture string
+	Catalog      string
+	ItemName     string
+	Version      string
 }
 
 type packageInfoKey struct {
@@ -85,6 +89,9 @@ func loadPackageInfo(repoPath string) ([]packageInfoRecord, error) {
 		if err := validateCatalogName(parsed.Catalog); err != nil {
 			return nil, fmt.Errorf("%s: %w", displayPath, err)
 		}
+		if err := parsed.Item.ValidateArchitectures(); err != nil {
+			return nil, fmt.Errorf("%s: %w", displayPath, err)
+		}
 		if err := parsed.Item.ValidateMSICodes(); err != nil {
 			return nil, fmt.Errorf("%s: %w", displayPath, err)
 		}
@@ -99,22 +106,14 @@ func loadPackageInfo(repoPath string) ([]packageInfoRecord, error) {
 			return nil, fmt.Errorf("%s: %w", displayPath, err)
 		}
 
-		identity := packageInfoIdentity{
-			Catalog:  parsed.Catalog,
-			ItemName: parsed.ItemName,
-			Version:  parsed.Item.Version,
+		for _, arch := range parsed.Item.Architectures() {
+			identity := packageInfoIdentity{Catalog: parsed.Catalog, ItemName: parsed.ItemName, Version: parsed.Item.Version, Architecture: arch}
+			if previousPath, ok := seen[identity]; ok {
+				return nil, fmt.Errorf("duplicate package-info (%s, %s, %s, %s): %s conflicts with %s",
+					parsed.Catalog, parsed.ItemName, parsed.Item.Version, arch, previousPath, displayPath)
+			}
+			seen[identity] = displayPath
 		}
-		if previousPath, ok := seen[identity]; ok {
-			return nil, fmt.Errorf(
-				"duplicate package-info (%s, %s, %s): %s conflicts with %s",
-				parsed.Catalog,
-				parsed.ItemName,
-				parsed.Item.Version,
-				previousPath,
-				displayPath,
-			)
-		}
-		seen[identity] = displayPath
 
 		records = append(records, packageInfoRecord{
 			Path:     path,
@@ -147,21 +146,30 @@ func groupPackageInfo(repoPath string, records []packageInfoRecord) (map[package
 		if compareErr != nil {
 			return nil, fmt.Errorf("compare versions for %s/%s: %w", key.Catalog, key.ItemName, compareErr)
 		}
-		for i := 1; i < len(group); i++ {
-			cmp, err := compareVersions(group[i-1].Item.Version, group[i].Item.Version)
-			if err != nil {
-				return nil, fmt.Errorf("compare versions for %s/%s: %w", key.Catalog, key.ItemName, err)
-			}
-			if cmp == 0 {
-				return nil, fmt.Errorf(
-					"equivalent package-info versions for %s/%s: %s (%s) conflicts with %s (%s)",
-					key.Catalog,
-					key.ItemName,
-					group[i-1].Item.Version,
-					displayPackageInfoPath(repoPath, group[i-1].Path),
-					group[i].Item.Version,
-					displayPackageInfoPath(repoPath, group[i].Path),
-				)
+		// Rank independently so a newer x64 build cannot evict an ARM build.
+		counts := make(map[string]int)
+		previous := make(map[string]*packageInfoRecord)
+		for i := range group {
+			record := &group[i]
+			record.Rank = i
+			for _, arch := range record.Item.Architectures() {
+				if last, ok := previous[arch]; ok {
+					cmp, err := compareVersions(last.Item.Version, record.Item.Version)
+					if err != nil {
+						return nil, err
+					}
+					if cmp == 0 {
+						return nil, fmt.Errorf("equivalent package-info versions for %s/%s (%s): %s (%s) conflicts with %s (%s)",
+							key.Catalog, key.ItemName, arch, last.Item.Version, displayPackageInfoPath(repoPath, last.Path),
+							record.Item.Version, displayPackageInfoPath(repoPath, record.Path))
+					}
+				}
+				if counts[arch] == 0 {
+					record.CurrentFor = append(record.CurrentFor, arch)
+				}
+				record.Rank = min(record.Rank, counts[arch])
+				counts[arch]++
+				previous[arch] = record
 			}
 		}
 		groups[key] = group

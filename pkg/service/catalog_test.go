@@ -11,6 +11,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/appcatalog"
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/config"
+	"github.com/1dustindavis/gorilla/pkg/facts"
 	managed "github.com/1dustindavis/gorilla/pkg/managedrun"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 	"github.com/1dustindavis/gorilla/pkg/status"
@@ -434,3 +435,31 @@ func TestLegacyServiceUninstallsAreCleared(t *testing.T) {
 }
 
 func ptr(value string) *string { return &value }
+
+func TestOptionalArchitectureEligibility(t *testing.T) {
+	arch, _ := facts.NativeArchitecture()
+	other := "arm64"
+	if arch == other {
+		other = "amd64"
+	}
+	exe := catalog.InstallerItem{Type: "exe", Location: "setup.exe"}
+	catalogs := map[int]map[string]catalog.Item{1: {
+		"Hidden": {DisplayName: "Hidden", Installer: exe, SupportedArchitectures: []string{other}, Dependencies: []string{"Child"}},
+		"Parent": {DisplayName: "Parent", Installer: exe, Dependencies: []string{"Hidden"}},
+		"Child":  {DisplayName: "Child", Installer: exe},
+	}}
+	stubOptionalCatalog(t, []manifest.Item{{OptionalInstalls: []string{"Parent", "Hidden"}, Installs: []string{"Hidden"}}}, catalogs, nil)
+	statusObserve = func(item catalog.Item, _, _, _ string) (status.Observation, error) {
+		if item.DisplayName != "Parent" {
+			t.Fatalf("checked %s", item.DisplayName)
+		}
+		return status.Observation{State: status.Absent, ActionNeeded: true}, nil
+	}
+	details, err := getOptionalItemDetails(config.Configuration{AppDataPath: t.TempDir(), Catalogs: []string{"primary"}})
+	if err != nil || len(details) != 1 || details[0].Contract.ItemName != "Parent" || details[0].Contract.Actions.Install.Allowed {
+		t.Fatalf("details=%+v err=%v", details, err)
+	}
+	if requiredDependencies(map[string]int{"Hidden": 1}, manifest.Item{}, catalogs, nil)["Child"] {
+		t.Fatal("hidden root kept its dependency required")
+	}
+}

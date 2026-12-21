@@ -85,7 +85,7 @@ func runAdminCleanup(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("gorilla admin cleanup", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	repo := flags.String("repo", "", "repository path")
-	keep := flags.Int("keep", admin.DefaultKeepVersions, "package-info versions to retain per live item")
+	keep := flags.Int("keep", admin.DefaultKeepVersions, "package-info versions to retain per live item and architecture")
 	apply := flags.Bool("apply", false, "apply the planned cleanup")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("parse admin cleanup arguments: %w", err)
@@ -146,7 +146,7 @@ func resolveAdminRepoPath(repo string) (string, error) {
 func writeCleanupPlan(stdout io.Writer, plan admin.CleanupPlan) {
 	fmt.Fprintln(stdout, "Repository cleanup")
 	fmt.Fprintf(stdout, "Repository: %s\n", plan.RepoPath)
-	fmt.Fprintf(stdout, "Retention: %d versions per live item\n", plan.Keep)
+	fmt.Fprintf(stdout, "Retention: %d versions per live item and architecture\n", plan.Keep)
 
 	fmt.Fprintln(stdout, "\nActive items")
 	for _, item := range plan.Items {
@@ -155,7 +155,7 @@ func writeCleanupPlan(stdout io.Writer, plan admin.CleanupPlan) {
 		}
 		fmt.Fprintf(stdout, "%s [%s]\n", item.ItemName, item.Catalog)
 		for _, version := range item.Versions {
-			fmt.Fprintf(stdout, "  %-12s %s\n", version.Disposition.String(), version.Version)
+			fmt.Fprintf(stdout, "  %-12s %s  %s\n", version.Disposition.String(), version.Version, version.PackageInfo)
 		}
 	}
 
@@ -166,7 +166,7 @@ func writeCleanupPlan(stdout io.Writer, plan admin.CleanupPlan) {
 		}
 		fmt.Fprintf(stdout, "%s [%s]\n", item.ItemName, item.Catalog)
 		for _, version := range item.Versions {
-			fmt.Fprintf(stdout, "  %-12s %s\n", version.Disposition.String(), version.Version)
+			fmt.Fprintf(stdout, "  %-12s %s  %s\n", version.Disposition.String(), version.Version, version.PackageInfo)
 		}
 	}
 
@@ -179,7 +179,7 @@ func writeCleanupPlan(stdout io.Writer, plan admin.CleanupPlan) {
 	for _, missing := range plan.MissingAssets {
 		fmt.Fprintf(stdout, "  %s\n", missing.Path)
 		for _, ref := range missing.ReferencedBy {
-			fmt.Fprintf(stdout, "    referenced by %s / %s / %s\n", ref.ItemName, ref.Catalog, ref.Version)
+			fmt.Fprintf(stdout, "    referenced by %s / %s / %s  %s\n", ref.ItemName, ref.Catalog, ref.Version, ref.PackageInfo)
 		}
 	}
 

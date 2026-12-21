@@ -80,7 +80,21 @@ func buildCatalogs(repoPath string) (BuildResult, error) {
 		if byCatalog[key.Catalog] == nil {
 			byCatalog[key.Catalog] = make(map[string]catalog.Item)
 		}
-		byCatalog[key.Catalog][key.ItemName] = group[0].Item
+		var variants []catalog.Item
+		for _, record := range group {
+			if record.Rank == 0 {
+				variant := record.Item
+				variant.SupportedArchitectures = record.CurrentFor
+				variants = append(variants, variant)
+			}
+		}
+		// Preserve the original wire format (including an omitted allowlist)
+		// whenever a single record covers every published architecture.
+		item := group[0].Item
+		if len(variants) > 1 {
+			item = catalog.Item{ArchitectureVariants: variants}
+		}
+		byCatalog[key.Catalog][key.ItemName] = item
 	}
 
 	catalogNames := make([]string, 0, len(byCatalog))

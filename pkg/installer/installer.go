@@ -41,6 +41,7 @@ type Outcome string
 const (
 	OutcomeSucceeded      Outcome = "succeeded"
 	OutcomeAlreadyCurrent Outcome = "already_current"
+	OutcomeSkipped        Outcome = "skipped"
 	OutcomeFailed         Outcome = "failed"
 )
 

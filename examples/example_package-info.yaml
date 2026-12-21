@@ -1,6 +1,7 @@
 ---
 item_name: GoogleChrome
 display_name: Google Chrome
+supported_architectures: [amd64]
 description: A short plain-text description of the application.
 icon: icons/google-chrome.png
 check:

@@ -129,8 +129,9 @@ func TestRunAdminCleanupDefaultsAndReportsDryRun(t *testing.T) {
 					Live:     true,
 					Versions: []admin.CleanupVersion{
 						{Version: "3.0", Disposition: admin.VersionCurrent},
+						{Version: "1.0", Disposition: admin.VersionCurrent, PackageInfo: "arm64.yaml"},
 						{Version: "2.0", Disposition: admin.VersionRetained},
-						{Version: "1.0", Disposition: admin.VersionSuperseded},
+						{Version: "1.0", Disposition: admin.VersionSuperseded, PackageInfo: "amd64.yaml"},
 					},
 				},
 				{
@@ -162,7 +163,8 @@ func TestRunAdminCleanupDefaultsAndReportsDryRun(t *testing.T) {
 		"Retention: 3 versions per live item",
 		"CURRENT      3.0",
 		"RETAINED     2.0",
-		"SUPERSEDED   1.0",
+		"SUPERSEDED   1.0  amd64.yaml",
+		"CURRENT      1.0  arm64.yaml",
 		"ABANDONED    1.0",
 		"packages/app-1.exe",
 		"icons/app.png",

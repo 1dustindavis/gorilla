@@ -5,6 +5,7 @@ A catalog maps unique item names to installation, removal, and status-check meta
 ```yaml
 ExampleApp:
   display_name: Example App
+  supported_architectures: [amd64, arm64]
   description: A short plain-text description of the application.
   icon: icons/example-app.png
   version: 1.2.3
@@ -30,6 +31,7 @@ See [the complete example catalog](../examples/example_catalog.yaml).
 - `description`: Optional plain-text, concise human-readable description.
 - `icon`: Optional repository-relative PNG path used by App Catalog. Square 256×256 artwork is recommended. Other PNG dimensions are supported and are scaled proportionally without cropping.
 - `version`: Desired application version.
+- `supported_architectures`: [Which devices can run this item](#supported-architectures).
 - `dependencies`: Item names that must be processed first.
 - `check`: One status-check definition.
 - `installer`: Installation metadata.
@@ -37,6 +39,25 @@ See [the complete example catalog](../examples/example_catalog.yaml).
 - `preinstall_script`: PowerShell run before installation. A nonzero exit stops the install.
 - `postinstall_script`: PowerShell run after a successful installation. A nonzero exit is reported as an error.
 - `preinstall_script_file`, `postinstall_script_file`: [PowerShell files](#script) for the same steps.
+
+## Supported architectures
+
+Leave out `supported_architectures` to allow all devices. To limit an item,
+list one or more of `amd64`, `arm64` and `x86`. Gorilla checks the device’s
+native architecture separately from [manifest conditions](manifests.md).
+
+If the architecture is unknown or isn’t listed, Gorilla hides the item in
+App Catalog and skips installs, updates and removals. Installs that need
+a skipped dependency fail.
+
+Have separate x64 and Arm installers? Give both package-info files the same
+item name and list the [architectures each supports](repo-admin-tools.md#architecture-variants).
+Use that name once in the manifest. Gorilla picks the matching build within
+the first applicable catalog. A mismatch never switches catalogs.
+
+Upgrade the builder, cleanup tool and clients before using variants.
+Older clients ignore restrictions on single builds and can skip a multi-build
+entry or fall through to another catalog.
 
 ## Status checks
 

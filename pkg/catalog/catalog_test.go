@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
+	"github.com/1dustindavis/gorilla/pkg/facts"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -219,5 +221,68 @@ func TestItemIconIsOptional(t *testing.T) {
 	}
 	if got := withoutIcon["Example"].Icon; got != "" {
 		t.Fatalf("icon = %q, want empty value for omitted metadata", got)
+	}
+}
+
+func TestSupportedArchitectures(t *testing.T) {
+	if !(Item{}).Compatible() {
+		t.Fatal("omitted field restricted an existing item")
+	}
+	for _, arches := range [][]string{{}, {"amd64", "amd64"}, {"unknown"}, {"x64"}, {"amd64", "typo"}} {
+		item := Item{SupportedArchitectures: arches}
+		if item.ValidateArchitectures() == nil || item.Compatible() {
+			t.Errorf("accepted invalid list %v", arches)
+		}
+	}
+	arch, err := facts.NativeArchitecture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, arches := range [][]string{{"amd64"}, {"arm64"}, {"x86"}, {"amd64", "arm64", "x86"}} {
+		item := Item{SupportedArchitectures: arches}
+		if item.ValidateArchitectures() != nil || item.Compatible() != slices.Contains(arches, arch) {
+			t.Errorf("unexpected compatibility for %v on %s", arches, arch)
+		}
+	}
+}
+
+func TestArchitectureYAML(t *testing.T) {
+	var items map[string]Item
+	if err := yaml.Unmarshal([]byte("Editor: {version: 1}"), &items); err != nil || !items["Editor"].Compatible() {
+		t.Fatalf("omitted field: %v", err)
+	}
+	for _, value := range []string{"", "null", "~", "[amd64, null]"} {
+		if err := yaml.Unmarshal([]byte("Editor:\n  supported_architectures: "+value+"\n"), &items); err == nil {
+			t.Errorf("accepted %q", value)
+		}
+	}
+}
+
+func TestMalformedArchitectureVariants(t *testing.T) {
+	for _, input := range []string{"null", "[]", "[null]", "[{}]", "[{supported_architectures: [amd64]}, {supported_architectures: [amd64]}]", "[{architecture_variants: []}]", "[{supported_architectures: [amd64]}]\ninstaller: {type: exe}"} {
+		var item Item
+		if err := yaml.Unmarshal([]byte("architecture_variants: "+input), &item); err == nil {
+			t.Errorf("accepted %s", input)
+		}
+	}
+}
+
+func TestVariantYAMLRoundTrip(t *testing.T) {
+	want := Item{ArchitectureVariants: []Item{
+		{SupportedArchitectures: []string{"amd64"}, Version: "2", Installer: InstallerItem{Type: "exe", Location: "x64.exe"}},
+		{SupportedArchitectures: []string{"arm64"}, Version: "1", Installer: InstallerItem{Type: "exe", Location: "arm.exe"}},
+	}}
+	data, err := yaml.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Item
+	if err := yaml.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		if got.ForArchitecture(arch).Installer.Location != want.ForArchitecture(arch).Installer.Location {
+			t.Fatalf("lost %s build", arch)
+		}
 	}
 }

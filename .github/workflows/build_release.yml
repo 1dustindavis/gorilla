@@ -18,10 +18,7 @@ concurrency:
   queue: max
 
 permissions:
-  actions: read
-  contents: write
-  pull-requests: read
-  id-token: write
+  contents: read
 
 env:
   AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID || '2cd0243e-c60d-4cce-9225-e569d41b02e2' }}
@@ -35,11 +32,15 @@ env:
 jobs:
   preflight:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     outputs:
       current: ${{ steps.main_tip.outputs.current }}
     steps:
+    - name: Require main for stable releases
+      if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+      run: |
+        echo "::error::Stable releases must be run from the main branch."
+        exit 1
+
     - &check-main-tip
       name: Check whether the push is still the tip of main
       id: main_tip
@@ -71,7 +72,8 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-    - name: Setup Go
+    - &setup-go
+      name: Setup Go
       uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
       with:
         go-version-file: go.mod
@@ -87,40 +89,35 @@ jobs:
   build:
     needs: [admin-platform-validation]
     runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      previous_tag: ${{ steps.release.outputs.previous_tag }}
+      files: ${{ steps.release.outputs.files }}
+      checksums: ${{ steps.release.outputs.checksums }}
+      artifact_ids: ${{ steps.admin.outputs.artifact-id }},${{ steps.exe.outputs.artifact-id }},${{ steps.msix.outputs.artifact-id }}
 
     steps:
-    - name: Require main for stable releases
-      if: github.event_name == 'workflow_dispatch'
-      shell: pwsh
-      run: |
-        if ("${{ github.ref }}" -ne "refs/heads/main") {
-          throw "Stable releases must be run from the main branch."
-        }
-
-    - name: Checkout
+    - &checkout-history
+      name: Checkout
       uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       with:
         fetch-depth: 0
 
-    - name: Configure Go cache paths
+    - &windows-caches
+      name: Configure Windows cache paths
       shell: pwsh
       run: |
         "GOMODCACHE=$env:RUNNER_TEMP\go\pkg\mod" >> $env:GITHUB_ENV
         "GOCACHE=$env:RUNNER_TEMP\go-build" >> $env:GITHUB_ENV
-
-    - name: Setup go
-      uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
-      with:
-        go-version-file: go.mod
-        cache: true
-        cache-dependency-path: go.sum
-
-    - name: Configure NuGet package path
-      shell: pwsh
-      run: |
         "NUGET_PACKAGES=$env:RUNNER_TEMP\nuget-packages" >> $env:GITHUB_ENV
 
-    - name: Setup dotnet
+    - *setup-go
+    - &setup-dotnet
+      name: Setup dotnet
       uses: actions/setup-dotnet@v5
       with:
         dotnet-version: '8.0.x'
@@ -183,7 +180,8 @@ jobs:
         Write-Host "Latest published tag: $($latestTag.Tag) ($latestTaggedCommit)"
         Write-Host "Next prerelease: v$nextVersion"
 
-    - name: Set stable release metadata
+    - &check-stable-release
+      name: Check stable release eligibility and set metadata
       if: github.event_name == 'workflow_dispatch'
       shell: pwsh
       env:
@@ -249,7 +247,7 @@ jobs:
           -Headers $headers
 
         "RELEASE_TAG=$releaseTag" >> $Env:GITHUB_ENV
-        "PREVIOUS_STABLE_TAG=$($latestStable.tag_name)" >> $Env:GITHUB_ENV
+        "PREVIOUS_RELEASE_TAG=$($latestStable.tag_name)" >> $Env:GITHUB_ENV
 
     - name: Compute release artifact names
       shell: pwsh
@@ -379,6 +377,7 @@ jobs:
         }
 
     - name: Upload admin binaries workflow artifact
+      id: admin
       uses: actions/upload-artifact@v6
       with:
         name: gorilla-admin-release
@@ -388,6 +387,7 @@ jobs:
         if-no-files-found: error
 
     - name: Upload gorilla.exe workflow artifact
+      id: exe
       uses: actions/upload-artifact@v6
       with:
         name: gorilla-exe-release
@@ -502,16 +502,40 @@ jobs:
         Write-Host "  Thumbprint: $($signature.SignerCertificate.Thumbprint)"
         Write-Host "  Valid through: $($signature.SignerCertificate.NotAfter.ToUniversalTime().ToString('u'))"
 
+    - name: Record release files before validation
+      id: release
+      shell: bash
+      run: |
+        set -u
+        version=${RELEASE_TAG#v}
+        files=(
+          "build/$RELEASE_EXE_NAME"
+          "build/$RELEASE_MSIX_NAME"
+          "build/gorilla-admin-$version-darwin-arm64"
+          "build/gorilla-admin-$version-linux-amd64"
+          "build/gorilla-admin-$version-linux-arm64"
+        )
+        {
+          echo "tag=$RELEASE_TAG"
+          echo "previous_tag=$PREVIOUS_RELEASE_TAG"
+          IFS=,
+          echo "files=${files[*]}"
+          echo 'checksums<<EOF'
+          sha256sum --binary "${files[@]}"
+          echo 'EOF'
+        } >> "$GITHUB_OUTPUT"
+
     - name: Validate exact release artifacts before publication
       shell: pwsh
       run: |
-        make verify-release `
+        make ui-windows-test-build verify-release-artifacts `
           GORILLA_RELEASE_EXE="$env:GITHUB_WORKSPACE\build\$env:RELEASE_EXE_NAME" `
           GORILLA_RELEASE_MSIX="$env:GITHUB_WORKSPACE\build\$env:RELEASE_MSIX_NAME" `
           RELEASE_INTEGRATION_WORK_ROOT="$env:RUNNER_TEMP\gorilla-release-integration" `
           INSTALLED_PRODUCT_WORK_ROOT="$env:RUNNER_TEMP\gorilla-installed-product"
 
-    - name: Stage release validation failure diagnostics
+    - &stage-diagnostics
+      name: Stage validation failure diagnostics
       if: failure()
       shell: pwsh
       run: |
@@ -522,11 +546,12 @@ jobs:
           Copy-Item -LiteralPath $gorillaLog -Destination $diagnostics -Force
         }
 
-    - name: Upload release validation failure diagnostics
+    - &upload-diagnostics
+      name: Upload validation failure diagnostics
       if: failure()
       uses: actions/upload-artifact@v6
       with:
-        name: release-validation-failure-${{ github.run_id }}
+        name: release-validation-failure-${{ github.job }}-${{ github.run_id }}
         path: |
           ${{ runner.temp }}/release-validation-diagnostics
           ${{ runner.temp }}/gorilla-release-integration/fixture/configs
@@ -536,11 +561,53 @@ jobs:
         retention-days: 90
 
     - name: Upload Gorilla UI MSIX workflow artifact
+      id: msix
       uses: actions/upload-artifact@v6
       with:
         name: gorilla-ui-msix-release
         path: ./build/${{ env.RELEASE_MSIX_NAME }}
         if-no-files-found: error
+
+  source-validation:
+    needs: [admin-platform-validation]
+    runs-on: windows-latest
+    steps:
+    - *checkout-history
+    - *windows-caches
+    - *setup-go
+    - *setup-dotnet
+    - name: Validate source through Windows UI tests
+      run: make verify-e2e
+    - *stage-diagnostics
+    - *upload-diagnostics
+
+  publish:
+    needs: [build, source-validation]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: read
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      PREVIOUS_RELEASE_TAG: ${{ needs.build.outputs.previous_tag }}
+    steps:
+    - *checkout-history
+    - name: Download the validated release artifacts
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        artifact-ids: ${{ needs.build.outputs.artifact_ids }}
+        merge-multiple: true
+        path: build
+
+    - name: Verify release files before publication
+      shell: bash
+      env:
+        CHECKSUMS: ${{ needs.build.outputs.checksums }}
+        FILES: ${{ needs.build.outputs.files }}
+      run: |
+        : "${RELEASE_TAG:?}" "${PREVIOUS_RELEASE_TAG:?}" "${FILES:?}"
+        sha256sum --check --strict <<< "$CHECKSUMS"
 
     - name: Prepare prerelease notes
       if: github.event_name == 'push'
@@ -569,11 +636,14 @@ jobs:
         prerelease: true
         makeLatest: false
         bodyFile: release-notes.md
-        artifacts: "./build/${{ env.RELEASE_EXE_NAME }},./build/${{ env.RELEASE_MSIX_NAME }},./build/gorilla-admin-*-darwin-arm64,./build/gorilla-admin-*-linux-*"
+        artifacts: ${{ needs.build.outputs.files }}
         commit: ${{ github.sha }}
         tag: ${{ env.RELEASE_TAG }}
         token: ${{ secrets.GITHUB_TOKEN }}
 
+    # A partial rerun can reuse a successful build after a newer release shipped.
+    # Check the tags from this job's fresh checkout and the current push queue.
+    - *check-stable-release
     - name: Cut stable release
       if: github.event_name == 'workflow_dispatch'
       uses: ncipollo/release-action@v1
@@ -584,8 +654,8 @@ jobs:
         prerelease: false
         makeLatest: true
         generateReleaseNotes: true
-        generateReleaseNotesPreviousTag: ${{ env.PREVIOUS_STABLE_TAG }}
-        artifacts: "./build/${{ env.RELEASE_EXE_NAME }},./build/${{ env.RELEASE_MSIX_NAME }},./build/gorilla-admin-*-darwin-arm64,./build/gorilla-admin-*-linux-*"
+        generateReleaseNotesPreviousTag: ${{ env.PREVIOUS_RELEASE_TAG }}
+        artifacts: ${{ needs.build.outputs.files }}
         commit: ${{ github.sha }}
         tag: ${{ env.RELEASE_TAG }}
         token: ${{ secrets.GITHUB_TOKEN }}

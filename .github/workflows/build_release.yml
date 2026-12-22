@@ -180,7 +180,8 @@ jobs:
         Write-Host "Latest published tag: $($latestTag.Tag) ($latestTaggedCommit)"
         Write-Host "Next prerelease: v$nextVersion"
 
-    - name: Set stable release metadata
+    - &check-stable-release
+      name: Check stable release eligibility and set metadata
       if: github.event_name == 'workflow_dispatch'
       shell: pwsh
       env:
@@ -584,6 +585,7 @@ jobs:
     needs: [build, source-validation]
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
       pull-requests: read
     env:
@@ -639,6 +641,9 @@ jobs:
         tag: ${{ env.RELEASE_TAG }}
         token: ${{ secrets.GITHUB_TOKEN }}
 
+    # A partial rerun can reuse a successful build after a newer release shipped.
+    # Check the tags from this job's fresh checkout and the current push queue.
+    - *check-stable-release
     - name: Cut stable release
       if: github.event_name == 'workflow_dispatch'
       uses: ncipollo/release-action@v1

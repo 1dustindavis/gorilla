@@ -142,7 +142,10 @@ endif
 # Portable validation leaf targets. Keep these small so CI and developers can
 # run exactly the layer they need while the verify targets compose the contract.
 go-format:
-	@UNFORMATTED="$$(git ls-files -z '*.go' | xargs -0 gofmt -l -s)" || exit 1; \
+	@files=$$(mktemp) || exit 1; \
+	trap 'rm -f "$$files"' EXIT; \
+	git ls-files -z '*.go' > "$$files" || exit 1; \
+	UNFORMATTED="$$(xargs -0 gofmt -l -s < "$$files")" || exit 1; \
 	if [ -n "$$UNFORMATTED" ]; then \
 	  echo "Repo contains improperly formatted Go files:"; \
 	  echo "$$UNFORMATTED"; \

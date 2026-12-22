@@ -1,6 +1,7 @@
 package download
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -49,8 +50,8 @@ func (e *StatusError) Error() string {
 }
 
 // Get downloads a URL and returns its entire body in memory. HTTP connection
-// setup, TLS handshakes, and response headers have 10-second bounds. The body
-// transfer has no size limit or total timeout. Only HTTP 200 is accepted.
+// setup, TLS handshakes, and response headers have 10-second bounds. Body reads
+// time out after a minute without data. Only HTTP 200 is accepted.
 func Get(url string) ([]byte, error) {
 	body, err := openDownload(url)
 	if err != nil {
@@ -65,7 +66,25 @@ func Get(url string) ([]byte, error) {
 	return responseBody, nil
 }
 
+// Refresh the deadline on each network read so large downloads can keep
+// making progress without a total time limit.
+type downloadConn struct {
+	net.Conn
+	readTimeout time.Duration
+}
+
+func (c downloadConn) Read(p []byte) (int, error) {
+	if err := c.SetReadDeadline(time.Now().Add(c.readTimeout)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(p)
+}
+
 func openDownload(url string) (io.ReadCloser, error) {
+	return openDownloadWithTimeout(url, time.Minute)
+}
+
+func openDownloadWithTimeout(url string, readTimeout time.Duration) (io.ReadCloser, error) {
 	parsedURL, err := neturl.Parse(url)
 	if err != nil {
 		return nil, err
@@ -83,12 +102,23 @@ func openDownload(url string) (io.ReadCloser, error) {
 		return nil, err
 	}
 
-	// Declare the http client
-	var client *http.Client
-
-	// If TLSAuth is true, configure server and client certs
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 10 * time.Second}
+	transport := &http.Transport{
+		// Each download owns its transport and cannot reuse idle connections.
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := dialer.DialContext(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+			return downloadConn{Conn: conn, readTimeout: readTimeout}, nil
+		},
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
 	if downloadCfg.TLSAuth {
-		// Load	the client certificate and private key
+		// Load the client certificate and private key
 		clientCert, err := tls.LoadX509KeyPair(downloadCfg.TLSClientCert, downloadCfg.TLSClientKey)
 		if err != nil {
 			return nil, err
@@ -102,41 +132,10 @@ func openDownload(url string) (io.ReadCloser, error) {
 		caCertPool := x509.NewCertPool()
 		caCertPool.AppendCertsFromPEM(serverCert)
 
-		// Setup the tls configuration
-		tlsConfig := &tls.Config{
+		transport.TLSClientConfig = &tls.Config{
 			Certificates: []tls.Certificate{clientCert},
 			RootCAs:      caCertPool,
-			// Insecure, but might need to be an option for odd configurations in the future
-			// Renegotiation: tls.RenegotiateFreelyAsClient,
 		}
-
-		// Setup the http client
-		client = &http.Client{
-			Transport: &http.Transport{
-				TLSClientConfig: tlsConfig,
-				DialContext: (&net.Dialer{
-					Timeout:   10 * time.Second,
-					KeepAlive: 10 * time.Second,
-				}).DialContext,
-				TLSHandshakeTimeout:   10 * time.Second,
-				ResponseHeaderTimeout: 10 * time.Second,
-				ExpectContinueTimeout: 1 * time.Second,
-			},
-		}
-	} else {
-		// Setup our http client without tls auth
-		transport := &http.Transport{
-			DialContext: (&net.Dialer{
-				Timeout:   10 * time.Second,
-				KeepAlive: 10 * time.Second,
-			}).DialContext,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ResponseHeaderTimeout: 10 * time.Second,
-			ExpectContinueTimeout: 1 * time.Second,
-		}
-
-		// Create the client using our custom transport
-		client = &http.Client{Transport: transport}
 	}
 
 	// If we have a user and pass, configure basic auth
@@ -144,10 +143,8 @@ func openDownload(url string) (io.ReadCloser, error) {
 		req.SetBasicAuth(downloadCfg.AuthUser, downloadCfg.AuthPass)
 	}
 
-	// Actually send the request, using the client we setup
-	// Storing the response in resp
+	client := &http.Client{Transport: transport}
 	resp, err := client.Do(req)
-
 	if err != nil {
 		return nil, err
 	}

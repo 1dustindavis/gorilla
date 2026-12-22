@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testHash(contents string) string {
@@ -124,6 +125,36 @@ func TestDownloadToFileInterruptedHTTPBodyPreservesExistingFile(t *testing.T) {
 	}
 	if string(contents) != "previous" {
 		t.Fatalf("destination = %q, want previous contents", contents)
+	}
+	assertNoDownloadCandidates(t, destination)
+}
+
+func TestStalledDownloadPreservesCachedPackage(t *testing.T) {
+	restoreDownloadOperations(t)
+	downloadOpen = func(url string) (io.ReadCloser, error) {
+		return openDownloadWithTimeout(url, 250*time.Millisecond)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "partial")
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+			t.Error("client did not cancel the stalled download")
+		}
+	}))
+	defer server.Close()
+
+	destination := filepath.Join(t.TempDir(), "package.msi")
+	if err := os.WriteFile(destination, []byte("previous"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	err := downloadToFile(destination, server.URL, testHash("complete"), true)
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("download error = %v, want read timeout", err)
+	}
+	if !Verify(destination, testHash("previous")) {
+		t.Fatal("stalled download changed the cached package")
 	}
 	assertNoDownloadCandidates(t, destination)
 }

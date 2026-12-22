@@ -17,12 +17,17 @@ public sealed class LiveAnnouncementTests
             home.OpenDetails(FailureFixtureItemName);
 
             var details = new AppDetailsPageDriver(session);
+            var existingOperationIds = FixtureOperations.RetainedIds(FailureFixtureItemName);
             details.PrimaryAction.Invoke();
-            details.WaitForLatestResult("Installation error: exit status 7", TimeSpan.FromSeconds(60));
+            var operationId = details.WaitForNewFailure(
+                existingOperationIds,
+                "Installation error: exit status 7",
+                TimeSpan.FromSeconds(60)
+            );
 
             Assert.Equal(
                 "Installation failed. Installation error: exit status 7",
-                details.LatestFailureAnnouncement
+                details.SemanticFailureTitle(operationId)
             );
         });
     }

@@ -40,7 +40,7 @@ internal sealed class AppDetailsPageDriver
 
     public void WaitForObservation(string expected, TimeSpan? timeout = null)
         => _session.WaitUntil(
-            () => ObservationText.Contains(expected, StringComparison.OrdinalIgnoreCase),
+            () => string.Equals(ObservationText.Trim(), expected, StringComparison.OrdinalIgnoreCase),
             timeout
         );
 

@@ -224,7 +224,6 @@ function Copy-InstalledProductEvidence {
 function Invoke-TestPhase {
     param(
         [Parameter(Mandatory = $true)][string]$Phase,
-        [Parameter(Mandatory = $true)][string]$Filter,
         [Parameter(Mandatory = $true)][string]$AppUserModelId
     )
 
@@ -236,7 +235,7 @@ function Invoke-TestPhase {
         & $uiTestScript `
             -ResultsDirectory $phaseDirectory `
             -ArtifactsDirectory $phaseDirectory `
-            -TestFilter $Filter `
+            -Phase $Phase `
             -ResultPrefix "tests" `
             -AppUserModelId $AppUserModelId `
             -SkipBuild
@@ -490,10 +489,10 @@ debug: true
     $env:GORILLA_UI_E2E_FIXTURE_ROOT = $repoFixtureRoot
     $env:GORILLA_UI_E2E_SLOW_MARKER_PATH = $slowMarkerPath
 
-    Invoke-TestPhase -Phase "healthy" -Filter "E2EPhase=Healthy|FullyQualifiedName~AppLaunchSmokeTests" -AppUserModelId $appUserModelId
+    Invoke-TestPhase -Phase "healthy" -AppUserModelId $appUserModelId
 
     Stop-ServiceBounded
-    Invoke-TestPhase -Phase "service-unavailable" -Filter "E2EPhase=ServiceUnavailable" -AppUserModelId $appUserModelId
+    Invoke-TestPhase -Phase "service-unavailable" -AppUserModelId $appUserModelId
 } catch {
     $primaryError = $_
     try {

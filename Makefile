@@ -104,7 +104,7 @@ help:
 	$(info $(HELP_TEXT))
 
 gomodcheck:
-	@go help mod > /dev/null || (@echo gorilla requires Go version 1.11 or higher && exit 1)
+	@go help mod > /dev/null || (echo "Go with module support is required" >&2; exit 1)
 
 clean:
 	rm -rf build/
@@ -142,7 +142,10 @@ endif
 # Portable validation leaf targets. Keep these small so CI and developers can
 # run exactly the layer they need while the verify targets compose the contract.
 go-format:
-	@UNFORMATTED="$$(git ls-files '*.go' | xargs gofmt -l -s)"; \
+	@files=$$(mktemp) || exit 1; \
+	trap 'rm -f "$$files"' EXIT; \
+	git ls-files -z '*.go' > "$$files" || exit 1; \
+	UNFORMATTED="$$(xargs -0 gofmt -l -s < "$$files")" || exit 1; \
 	if [ -n "$$UNFORMATTED" ]; then \
 	  echo "Repo contains improperly formatted Go files:"; \
 	  echo "$$UNFORMATTED"; \

@@ -10,17 +10,10 @@ public sealed class InstalledProductRelaunchTests
     private const string SlowFixtureDisplayName = "Slow Install Fixture";
 
     [Fact]
-    [Trait("E2EPhase", "Healthy")]
+    [Trait("E2EPhase", "InstalledHealthy")]
     public void PackagedUiRelaunchRecoversSameServiceOperationWithoutResubmission()
     {
-        var appUserModelId = Environment.GetEnvironmentVariable("GORILLA_UI_APP_ID");
-        if (string.IsNullOrWhiteSpace(appUserModelId))
-        {
-            // This is deliberately an installed-product assertion. The source-built
-            // suite retains its existing relaunch coverage unchanged.
-            return;
-        }
-
+        _ = RequiredPath("GORILLA_UI_APP_ID");
         var slowMarkerPath = RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH");
         var appDataPath = Path.GetDirectoryName(slowMarkerPath)!;
         var serviceLogPath = Path.Combine(appDataPath, "gorilla.log");

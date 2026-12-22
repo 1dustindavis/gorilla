@@ -53,12 +53,7 @@ public sealed class ActivityTests
         RunWithDiagnostics(nameof(CatalogRefreshPreservesActiveOperationAndActivityIdentity), session =>
         {
             var slowMarkerPath = RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH");
-            if (!TryResolveMutableFixture(out var installScriptPath, out var catalogPath))
-            {
-                // This scenario requires the mutable HTTP fixture repository so the
-                // installer can be gated deterministically while refresh is queued.
-                return;
-            }
+            var (installScriptPath, catalogPath) = RequiredMutableFixture();
 
             var originalScript = File.ReadAllText(installScriptPath);
             var originalCatalog = File.ReadAllText(catalogPath);
@@ -249,12 +244,7 @@ public sealed class ActivityTests
     public void FailedInstallRelaunchRetryCreatesNewOperationAndSucceeds()
     {
         var slowMarkerPath = RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH");
-        if (!TryResolveMutableFixture(out var installScriptPath, out var catalogPath))
-        {
-            // This scenario requires the mutable HTTP fixture repository. Harnesses
-            // that do not provide that explicit contract cannot exercise it safely.
-            return;
-        }
+        var (installScriptPath, catalogPath) = RequiredMutableFixture();
 
         var originalScript = File.ReadAllText(installScriptPath);
         var originalCatalog = File.ReadAllText(catalogPath);
@@ -440,20 +430,13 @@ public sealed class ActivityTests
         SlowInstallFixture.WaitForIdle();
     }
 
-    private static bool TryResolveMutableFixture(out string installScriptPath, out string catalogPath)
+    private static (string InstallScript, string Catalog) RequiredMutableFixture()
     {
-        installScriptPath = string.Empty;
-        catalogPath = string.Empty;
-        var fixtureRoot = Environment.GetEnvironmentVariable("GORILLA_UI_E2E_FIXTURE_ROOT");
-        if (string.IsNullOrWhiteSpace(fixtureRoot))
-        {
-            return false;
-        }
-
-        fixtureRoot = Path.GetFullPath(fixtureRoot);
-        installScriptPath = Path.Combine(fixtureRoot, "packages", "scripts", "ui-slow-install.ps1");
-        catalogPath = Path.Combine(fixtureRoot, "catalogs", "integration.yaml");
-        return File.Exists(installScriptPath) && File.Exists(catalogPath);
+        var root = Path.GetFullPath(RequiredPath("GORILLA_UI_E2E_FIXTURE_ROOT"));
+        return (
+            Path.Combine(root, "packages", "scripts", "ui-slow-install.ps1"),
+            Path.Combine(root, "catalogs", "integration.yaml")
+        );
     }
 
     private static string Sha256(string path)

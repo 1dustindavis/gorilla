@@ -1,6 +1,6 @@
 name: Build Release
 
-# Every main branch push creates a patch prerelease. Stable releases are cut manually.
+# Only the latest main commit should publish a patch prerelease. Stable releases are manual.
 on:
   push:
     branches:
@@ -12,7 +12,7 @@ on:
         required: true
         type: string
 
-# Serialize release publication and retain rapid main pushes instead of replacing them.
+# Serialize version allocation and publication without cancelling a release in progress.
 concurrency:
   group: gorilla-release-publication
   queue: max
@@ -33,7 +33,36 @@ env:
   ARTIFACT_SIGNING_SUBJECT: 'CN=Dustin Davis, O=Dustin Davis, L=Walnut Creek, S=ca, C=US'
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.main_tip.outputs.current }}
+    steps:
+    - &check-main-tip
+      name: Check whether the push is still the tip of main
+      id: main_tip
+      if: github.event_name == 'push'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+        if [[ ! "$tip" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::Could not determine the current main commit"
+          exit 1
+        fi
+        if [[ "$tip" == "$GITHUB_SHA" ]]; then
+          echo "current=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "current=false" >> "$GITHUB_OUTPUT"
+          echo "::notice::Skipping prerelease for $GITHUB_SHA because main advanced to $tip."
+        fi
+
   admin-platform-validation:
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' || needs.preflight.outputs.current == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -538,8 +567,10 @@ jobs:
           "- $title" | Set-Content -Path release-notes.md -Encoding utf8
         }
 
+    # A newer push may have landed during signing or validation.
+    - *check-main-tip
     - name: Cut prerelease
-      if: github.event_name == 'push'
+      if: github.event_name == 'push' && steps.main_tip.outputs.current == 'true'
       uses: ncipollo/release-action@v1
       with:
         allowUpdates: false

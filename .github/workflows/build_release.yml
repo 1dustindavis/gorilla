@@ -178,6 +178,7 @@ jobs:
           $latestTag.Version.Minor,
           $latestTag.Version.Build + 1
         )
+        "PREVIOUS_RELEASE_TAG=$($latestTag.Tag)" >> $Env:GITHUB_ENV
         "RELEASE_TAG=v$nextVersion" >> $Env:GITHUB_ENV
         Write-Host "Latest published tag: $($latestTag.Tag) ($latestTaggedCommit)"
         Write-Host "Next prerelease: v$nextVersion"
@@ -543,29 +544,18 @@ jobs:
 
     - name: Prepare prerelease notes
       if: github.event_name == 'push'
-      shell: pwsh
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      shell: bash
       run: |
-        $headers = @{
-          Accept = "application/vnd.github+json"
-          Authorization = "Bearer $Env:GITHUB_TOKEN"
-          "X-GitHub-Api-Version" = "2022-11-28"
-        }
-        $pulls = @(Invoke-RestMethod `
-          -Uri "https://api.github.com/repos/$Env:GITHUB_REPOSITORY/commits/$Env:GITHUB_SHA/pulls" `
-          -Headers $headers)
-        $pr = $pulls |
-          Where-Object { $_.merged_at -and $_.base.ref -eq 'main' } |
-          Sort-Object number -Descending |
-          Select-Object -First 1
-
-        if ($null -ne $pr) {
-          "- $($pr.title) (#$($pr.number))" | Set-Content -Path release-notes.md -Encoding utf8
-        } else {
-          $title = git log -1 --pretty=format:"%s"
-          "- $title" | Set-Content -Path release-notes.md -Encoding utf8
-        }
+        set -u
+        # Squash merges give us one subject per PR, including superseded pushes.
+        git log --first-parent --reverse --format='- %s' \
+          "refs/tags/$PREVIOUS_RELEASE_TAG..$GITHUB_SHA" -- > release-notes.md
+        if [[ ! -s release-notes.md ]]; then
+          echo "::error::No changes found since $PREVIOUS_RELEASE_TAG"
+          exit 1
+        fi
+        printf '\n[Full changelog](%s/%s/compare/%s...%s)\n' \
+          "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PREVIOUS_RELEASE_TAG" "$RELEASE_TAG" >> release-notes.md
 
     # A newer push may have landed during signing or validation.
     - *check-main-tip

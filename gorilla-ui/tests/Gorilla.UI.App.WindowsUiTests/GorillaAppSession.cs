@@ -141,14 +141,12 @@ internal sealed class GorillaAppSession : IDisposable
         if (includeAutomationTree)
         {
             var checkpointTree = $"automation-tree-{SafeFileName(name)}.txt";
-            CaptureAutomationTree(checkpointTree);
-            // Preserve the conventional rolling filename used by workflow guidance.
-            CaptureAutomationTree("automation-tree.txt");
+            CaptureAutomationTree(checkpointTree, "automation-tree.txt");
         }
         CaptureProcessInfo();
     }
 
-    public void CaptureAutomationTree(string fileName = "automation-tree.txt")
+    private void CaptureAutomationTree(string fileName, string latestFileName)
     {
         RefreshAndFocusMainWindow();
 
@@ -162,7 +160,10 @@ internal sealed class GorillaAppSession : IDisposable
         {
             builder.Append("TreeCaptureError=").Append(ex.GetType().Name).Append(": ").AppendLine(ex.Message);
         }
-        BestEffort(() => File.WriteAllText(Path.Combine(_artifactsDirectory, fileName), builder.ToString()));
+        // Both files should describe the same instant, even during an active install.
+        var tree = builder.ToString();
+        BestEffort(() => File.WriteAllText(Path.Combine(_artifactsDirectory, fileName), tree));
+        BestEffort(() => File.WriteAllText(Path.Combine(_artifactsDirectory, latestFileName), tree));
     }
 
     public void CaptureProcessInfo(string fileName = "process-info.txt")
@@ -179,7 +180,7 @@ internal sealed class GorillaAppSession : IDisposable
                 exception + Environment.NewLine + BuildProcessInfo());
         });
         CaptureWindowScreenshot($"failure-{SafeFileName(testName)}");
-        CaptureAutomationTree("automation-tree-failure.txt");
+        CaptureAutomationTree($"automation-tree-failure-{SafeFileName(testName)}.txt", "automation-tree-failure.txt");
         CaptureProcessInfo();
     }
 

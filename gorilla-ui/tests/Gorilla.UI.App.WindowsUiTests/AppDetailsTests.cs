@@ -85,9 +85,9 @@ public sealed class AppDetailsTests
         {
             var slowMarkerPath = RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH");
             var home = new HomePageDriver(session);
-            EnsureSlowFixtureAbsent(session, home, slowMarkerPath);
+            SlowInstallFixture.EnsureAbsent(session, home, slowMarkerPath);
 
-            home.PrimaryActionButton(SlowFixtureItemName).Invoke();
+            home.EnabledInstallButton(SlowFixtureItemName).Invoke();
             home.WaitForOperationContaining(SlowFixtureItemName, "Installing", TimeSpan.FromSeconds(30));
             var operationId = home.OperationId(SlowFixtureItemName);
             Assert.False(string.IsNullOrWhiteSpace(operationId));
@@ -117,14 +117,14 @@ public sealed class AppDetailsTests
         {
             var slowMarkerPath = RequiredPath("GORILLA_UI_E2E_SLOW_MARKER_PATH");
             var home = new HomePageDriver(session);
-            EnsureSlowFixtureAbsent(session, home, slowMarkerPath);
+            SlowInstallFixture.EnsureAbsent(session, home, slowMarkerPath);
             home.OpenDetails(SlowFixtureItemName);
 
             var details = new AppDetailsPageDriver(session);
             var primaryAction = session.WaitFor(() =>
             {
                 var action = details.PrimaryAction;
-                return string.Equals(SafeName(action), "Install", StringComparison.Ordinal)
+                return action.IsEnabled && string.Equals(SafeName(action), "Install", StringComparison.Ordinal)
                     ? action
                     : null;
             });
@@ -177,21 +177,6 @@ public sealed class AppDetailsTests
             Assert.Contains("Installation error: exit status 7", details.LatestResult, StringComparison.OrdinalIgnoreCase);
             session.CaptureCheckpoint("details-retained-failure-reopened");
         });
-    }
-
-    private static void EnsureSlowFixtureAbsent(GorillaAppSession session, HomePageDriver home, string slowMarkerPath)
-    {
-        _ = home.WaitForItem(SlowFixtureItemName);
-        if (string.Equals(home.ItemStatus(SlowFixtureItemName), "Installed", StringComparison.OrdinalIgnoreCase))
-        {
-            home.RemoveButton(SlowFixtureItemName).Invoke();
-            session.WaitUntil(() => !File.Exists(slowMarkerPath), TimeSpan.FromSeconds(30));
-            home.WaitForItemStatus(SlowFixtureItemName, "Not installed", TimeSpan.FromSeconds(30));
-        }
-        else
-        {
-            home.WaitForItemStatus(SlowFixtureItemName, "Not installed", TimeSpan.FromSeconds(30));
-        }
     }
 
     private static void SeedRegistryFixture(string subKey, string displayName, string displayVersion)

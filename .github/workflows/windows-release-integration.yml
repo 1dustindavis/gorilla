@@ -13,11 +13,16 @@ permissions:
 
 jobs:
   integration:
-    name: Verify
+    # Branch protection requires the Windows Integration check on every PR.
+    name: ${{ github.event_name == 'pull_request' && 'Windows Integration' || 'Verify' }}
     runs-on: windows-latest
     timeout-minutes: 90
 
     steps:
+      - name: Set Git config
+        if: github.event_name == 'pull_request'
+        run: git config --global core.autocrlf false
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
@@ -46,6 +51,14 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Seed stale fixture sentinel
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          $toolsDir = "${{ runner.temp }}\gorilla-source-integration\fixture\tools"
+          New-Item -Path $toolsDir -ItemType Directory -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $toolsDir "gorilla-it-sideload.cer") -Value "stale fixture sentinel"
+
       - name: Build gorilla.exe from PR merge ref
         if: github.event_name == 'pull_request'
         shell: pwsh
@@ -53,6 +66,7 @@ jobs:
           $outDir = "${{ runner.temp }}\gorilla-binary"
           New-Item -Path $outDir -ItemType Directory -Force | Out-Null
           go build -v -o "$outDir\gorilla.exe" ./cmd/gorilla
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "GORILLA_EXE_PATH=$outDir\gorilla.exe" >> $env:GITHUB_ENV
 
       - name: Build test-signed installed product
@@ -108,12 +122,17 @@ jobs:
           "GORILLA_EXE_PATH=$immutableExePath" >> $env:GITHUB_ENV
           "GORILLA_MSIX_PATH=$($msix.FullName)" >> $env:GITHUB_ENV
 
-      - name: Run PR composed released-binary integration
+      - name: Run source installer integration
         if: github.event_name == 'pull_request'
         shell: pwsh
         run: |
           make windows-integration `
             WINDOWS_INTEGRATION_WORK_ROOT="$env:RUNNER_TEMP\gorilla-source-integration"
+
+      - name: Run supplied EXE integration
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
           make release-integration `
             GORILLA_RELEASE_EXE="$env:GORILLA_EXE_PATH" `
             RELEASE_INTEGRATION_WORK_ROOT="$env:RUNNER_TEMP\gorilla-release-integration"
@@ -164,6 +183,7 @@ jobs:
           name: released-binary-integration-failure-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/released-binary-integration-diagnostics
+            ${{ runner.temp }}/gorilla-source-integration/fixture/configs
             ${{ runner.temp }}/gorilla-release-integration/fixture/configs
             ${{ runner.temp }}/gorilla-installed-product/installed-product-evidence
             ${{ github.workspace }}/build/windows-integration/ui-evidence

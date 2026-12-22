@@ -3,6 +3,7 @@ name: Windows Integration
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - cmd/**
       - pkg/**
@@ -11,7 +12,6 @@ on:
       - go.mod
       - go.sum
       - .github/workflows/windows-integration-tests.yml
-  pull_request:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   integration-tests:
-    name: Windows Integration
+    name: Source installer
     runs-on: windows-latest
     timeout-minutes: 60
 

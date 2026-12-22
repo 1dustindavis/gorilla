@@ -187,6 +187,32 @@ func TestGetRejectsMalformedFileURL(t *testing.T) {
 	}
 }
 
+func TestDownloadKeepsReadingWhileDataArrives(t *testing.T) {
+	const timeout = 500 * time.Millisecond
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !r.Close {
+			t.Error("single-use transport requested a persistent connection")
+		}
+		// The whole transfer takes longer than the timeout.
+		for range 6 {
+			_, _ = io.WriteString(w, "x")
+			w.(http.Flusher).Flush()
+			time.Sleep(timeout / 4)
+		}
+	}))
+	defer server.Close()
+
+	body, err := openDownloadWithTimeout(server.URL, timeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	got, err := io.ReadAll(body)
+	if err != nil || string(got) != "xxxxxx" {
+		t.Fatalf("read body = %q, %v", got, err)
+	}
+}
+
 // TestFileTimeout verifies a connection will timeout
 func TestFileTimeout(t *testing.T) {
 	// Check it this is short run

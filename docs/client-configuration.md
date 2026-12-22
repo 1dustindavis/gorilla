@@ -19,6 +19,8 @@ service_interval: 1h
 
 `url` and `manifest` are required for normal managed runs. Repository URLs must include a trailing slash because Gorilla appends paths such as `manifests/example.yaml`.
 
+HTTP and HTTPS downloads time out after 60 seconds without receiving data. There is no overall time limit for a download that keeps making progress.
+
 ## Keys
 
 - `url`: Base URL containing the `manifests/` and `catalogs/` directories. A local repository may use `file://C:/example/gorilla/` or `file:///C:/example/gorilla/`. Use `file://server/share/gorilla/` for a UNC share.

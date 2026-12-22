@@ -2,11 +2,11 @@ all: build
 
 .PHONY: build clean help \
 	go-format go-vet go-staticcheck go-test lint test \
-	ui-restore ui-lint ui-test ui-windows-build ui-e2e ui-e2e-test \
+	ui-restore ui-lint ui-test ui-windows-build ui-windows-test-build ui-e2e ui-e2e-test \
 	coverage coverage-go coverage-ui \
 	mutation mutation-go mutation-ui \
 	windows-integration release-integration installed-product-integration \
-	verify verify-windows verify-e2e verify-release
+	verify verify-windows verify-e2e verify-release verify-release-artifacts
 
 ifndef ($(GOPATH))
 	GOPATH = $(HOME)/go
@@ -84,10 +84,12 @@ define HELP_TEXT
 	make coverage        - Produce Go and portable .NET coverage reports
 	make coverage-go     - Produce Go coverage profile and summary
 	make coverage-ui     - Produce portable .NET Cobertura coverage reports
+	make ui-windows-test-build - Build the FlaUI test assembly for an existing app
 	make ui-windows-build - Build the real WinUI app and Windows UI test project
 	make windows-integration - Run source-built Windows installer integration
 	make ui-e2e          - Build source service/UI and run critical FlaUI E2E workflows
 	make ui-e2e-test     - Run critical FlaUI E2E against existing source builds
+	make verify-release-artifacts GORILLA_RELEASE_EXE=... GORILLA_RELEASE_MSIX=... - Run both artifact checks with prebuilt UI tests
 	make release-integration GORILLA_RELEASE_EXE=... - Test a supplied release binary against installer fixtures
 	make installed-product-integration GORILLA_RELEASE_MSIX=... - Install the produced MSIX and validate service/UI/package interoperability
 
@@ -210,9 +212,17 @@ mutation: mutation-go mutation-ui
 ui-windows-build:
 ifeq ($(OS), Windows_NT)
 	dotnet build gorilla-ui/src/Gorilla.UI.App/Gorilla.UI.App.csproj -t:Rebuild -c Release -p:Platform=x64 -p:WindowsPackageType=None -p:GenerateAppxPackageOnBuild=false -p:AppxPackageSigningEnabled=false -p:WindowsAppSDKSelfContained=true -p:PublishReadyToRun=false -p:PublishTrimmed=false
-	dotnet build gorilla-ui/tests/Gorilla.UI.App.WindowsUiTests/Gorilla.UI.App.WindowsUiTests.csproj -c Release
+	$(MAKE) ui-windows-test-build
 else
 	@echo "ui-windows-build requires Windows"
+	@exit 1
+endif
+
+ui-windows-test-build:
+ifeq ($(OS), Windows_NT)
+	dotnet build gorilla-ui/tests/Gorilla.UI.App.WindowsUiTests/Gorilla.UI.App.WindowsUiTests.csproj -c Release
+else
+	@echo "ui-windows-test-build requires Windows"
 	@exit 1
 endif
 
@@ -294,11 +304,15 @@ endif
 # registers the LocalSystem service, communicates over the real named pipe, and
 # drives the same critical product workflows through the installed WinUI app.
 verify-release: verify-e2e
+	$(MAKE) verify-release-artifacts
+
+# CI also runs this half on a clean runner with its own ui-windows-test-build.
+verify-release-artifacts:
 ifeq ($(OS), Windows_NT)
 	$(MAKE) release-integration
 	$(MAKE) installed-product-integration
 else
-	@echo "verify-release requires Windows"
+	@echo "verify-release-artifacts requires Windows"
 	@exit 1
 endif
 

@@ -160,7 +160,9 @@ public sealed class ActivityTests
             _ = home.WaitForItem(FailureFixtureItemName);
             var existingOperationIds = FixtureOperations.RetainedIds(FailureFixtureItemName);
             home.EnabledInstallButton(FailureFixtureItemName).Invoke();
-            home.WaitForTerminalFeedbackContaining(FailureFixtureItemName, "Installation error: exit status 7", TimeSpan.FromSeconds(60));
+            var failedInstallId = home.WaitForNewInstallFailure(
+                FailureFixtureItemName, existingOperationIds, "Installation error: exit status 7"
+            );
             Assert.DoesNotContain("Operation failed", home.WarningText, StringComparison.OrdinalIgnoreCase);
 
             var activity = ActivityPageDriver.OpenFromCatalog(session);
@@ -171,6 +173,7 @@ public sealed class ActivityTests
                 TimeSpan.FromSeconds(30),
                 retryableFailureDetail: "Installation error: exit status 7"
             );
+            Assert.Equal(failedInstallId, operationId);
             Assert.False(string.IsNullOrWhiteSpace(operationId));
             activity.WaitForOperationState(operationId, "Failed", TimeSpan.FromSeconds(30));
             Assert.Equal("Installation failed", activity.FailureTitle(operationId));
@@ -295,7 +298,7 @@ public sealed class ActivityTests
                     var install = home.EnabledInstallButton(SlowFixtureItemName);
                     operationMayBeActive = true;
                     install.Invoke();
-                    home.WaitForTerminalFeedbackContaining(SlowFixtureItemName, "exit status 9", TimeSpan.FromSeconds(60));
+                    var failedInstallId = home.WaitForNewInstallFailure(SlowFixtureItemName, beforeFailure, "exit status 9");
 
                     var activity = ActivityPageDriver.OpenFromCatalog(first);
                     failedOperationId = activity.WaitForNewOperationId(
@@ -305,6 +308,7 @@ public sealed class ActivityTests
                         TimeSpan.FromSeconds(30),
                         retryableFailureDetail: "exit status 9"
                     );
+                    Assert.Equal(failedInstallId, failedOperationId);
                     Assert.False(string.IsNullOrWhiteSpace(failedOperationId));
                     activity.WaitForOperationState(failedOperationId, "Failed", TimeSpan.FromSeconds(30));
                     operationMayBeActive = false;

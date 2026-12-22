@@ -185,9 +185,12 @@ public sealed class CriticalPathTests
             home.EnsureItemVisible(FailureFixtureItemName);
             session.CaptureCheckpoint("failure-before-install", includeAutomationTree: true);
 
-            home.InstallButton(FailureFixtureItemName).Invoke();
+            var existingOperationIds = FixtureOperations.RetainedIds(FailureFixtureItemName);
+            home.EnabledInstallButton(FailureFixtureItemName).Invoke();
 
-            home.WaitForTerminalFeedbackContaining(FailureFixtureItemName, "Installation error: exit status 7", TimeSpan.FromSeconds(60));
+            _ = home.WaitForNewInstallFailure(
+                FailureFixtureItemName, existingOperationIds, "Installation error: exit status 7"
+            );
             Assert.Contains(
                 "Installation error: exit status 7",
                 home.TerminalFeedbackText(FailureFixtureItemName),

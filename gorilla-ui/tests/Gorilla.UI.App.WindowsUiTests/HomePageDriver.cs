@@ -205,6 +205,17 @@ internal sealed class HomePageDriver
         );
     }
 
+    public string WaitForNewInstallFailure(string itemName, IReadOnlySet<string> previousIds, string expected)
+    {
+        // The card can still show a previous failure just after Invoke. Require
+        // a new terminal install before reading it, within the same deadline.
+        var timeout = TimeSpan.FromSeconds(60);
+        var timer = Stopwatch.StartNew();
+        var operationId = FixtureOperations.WaitForFailedInstall(itemName, previousIds, timeout);
+        WaitForTerminalFeedbackContaining(itemName, expected, timeout - timer.Elapsed);
+        return operationId;
+    }
+
     public void WaitForTerminalFeedbackContaining(string itemName, string expected, TimeSpan? timeout = null)
     {
         _session.WaitUntil(

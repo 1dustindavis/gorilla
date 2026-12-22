@@ -26,10 +26,8 @@ public sealed class ActivityRetryAdmissionTests
 
                 var existingOperationIds = FixtureOperations.RetainedIds(FailureFixtureItemName);
                 home.EnabledInstallButton(FailureFixtureItemName).Invoke();
-                home.WaitForTerminalFeedbackContaining(
-                    FailureFixtureItemName,
-                    "Installation error: exit status 7",
-                    TimeSpan.FromSeconds(60)
+                var failedInstallId = home.WaitForNewInstallFailure(
+                    FailureFixtureItemName, existingOperationIds, "Installation error: exit status 7"
                 );
 
                 var activity = ActivityPageDriver.OpenFromCatalog(session);
@@ -40,6 +38,7 @@ public sealed class ActivityRetryAdmissionTests
                     TimeSpan.FromSeconds(30),
                     retryableFailureDetail: "Installation error: exit status 7"
                 );
+                Assert.Equal(failedInstallId, operationId);
                 Assert.False(string.IsNullOrWhiteSpace(operationId));
                 activity.WaitForOperationState(operationId, "Failed", TimeSpan.FromSeconds(30));
 

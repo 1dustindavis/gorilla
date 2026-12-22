@@ -43,12 +43,17 @@ public sealed class PresentationValidationTests
             AssertVisible(details.DisplayName, "Details heading");
             AssertVisible(ById(session, "CatalogRefreshButton"), "Details refresh action");
 
+            var existingOperationIds = FixtureOperations.RetainedIds(FailureFixtureItemName);
             var primaryAction = details.PrimaryAction;
             primaryAction.Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
             var visiblePrimaryAction = WaitForVisibleById(session, "DetailsPrimaryAction");
             AssertVisible(visiblePrimaryAction, "Details primary action");
             visiblePrimaryAction.AsButton().Invoke();
-            details.WaitForLatestResult("Installation error: exit status 7", TimeSpan.FromSeconds(60));
+            _ = details.WaitForNewFailure(
+                existingOperationIds,
+                "Installation error: exit status 7",
+                TimeSpan.FromSeconds(60)
+            );
             session.WaitUntil(
                 () => FindById(session, "DetailsActiveOperation") is null,
                 TimeSpan.FromSeconds(30)

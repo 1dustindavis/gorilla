@@ -158,13 +158,19 @@ public sealed class ActivityTests
         {
             var home = new HomePageDriver(session);
             _ = home.WaitForItem(FailureFixtureItemName);
-            home.PrimaryActionButton(FailureFixtureItemName).Invoke();
+            var existingOperationIds = FixtureOperations.RetainedIds(FailureFixtureItemName);
+            home.EnabledInstallButton(FailureFixtureItemName).Invoke();
             home.WaitForTerminalFeedbackContaining(FailureFixtureItemName, "Installation error: exit status 7", TimeSpan.FromSeconds(60));
             Assert.DoesNotContain("Operation failed", home.WarningText, StringComparison.OrdinalIgnoreCase);
 
             var activity = ActivityPageDriver.OpenFromCatalog(session);
-            var entry = activity.WaitForEntryWithDetail("Installation error: exit status 7", TimeSpan.FromSeconds(30));
-            var operationId = ActivityPageDriver.OperationId(entry);
+            var operationId = activity.WaitForNewOperationId(
+                FailureFixtureItemName,
+                "Install",
+                existingOperationIds,
+                TimeSpan.FromSeconds(30),
+                retryableFailureDetail: "Installation error: exit status 7"
+            );
             Assert.False(string.IsNullOrWhiteSpace(operationId));
             activity.WaitForOperationState(operationId, "Failed", TimeSpan.FromSeconds(30));
             Assert.Equal("Installation failed", activity.FailureTitle(operationId));
@@ -285,14 +291,20 @@ public sealed class ActivityTests
 
                     shell.Refresh();
                     shell.WaitForRefreshComplete(TimeSpan.FromSeconds(30));
+                    var beforeFailure = SlowInstallFixture.RetainedOperationIds();
                     var install = home.EnabledInstallButton(SlowFixtureItemName);
                     operationMayBeActive = true;
                     install.Invoke();
                     home.WaitForTerminalFeedbackContaining(SlowFixtureItemName, "exit status 9", TimeSpan.FromSeconds(60));
 
                     var activity = ActivityPageDriver.OpenFromCatalog(first);
-                    var failedEntry = activity.WaitForEntryWithDetail("exit status 9", TimeSpan.FromSeconds(30));
-                    failedOperationId = ActivityPageDriver.OperationId(failedEntry);
+                    failedOperationId = activity.WaitForNewOperationId(
+                        "Slow Install Fixture",
+                        "Install",
+                        beforeFailure,
+                        TimeSpan.FromSeconds(30),
+                        retryableFailureDetail: "exit status 9"
+                    );
                     Assert.False(string.IsNullOrWhiteSpace(failedOperationId));
                     activity.WaitForOperationState(failedOperationId, "Failed", TimeSpan.FromSeconds(30));
                     operationMayBeActive = false;

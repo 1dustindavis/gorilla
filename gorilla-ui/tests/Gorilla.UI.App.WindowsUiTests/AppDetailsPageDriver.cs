@@ -29,11 +29,6 @@ internal sealed class AppDetailsPageDriver
     public string ActiveOperationAnnouncement => OptionalName("DetailsActiveOperationAnnouncement");
     public string LatestResult => OptionalText("DetailsLatestResult");
     public string LatestResultHeading => OptionalName("DetailsLatestResult");
-    public string LatestFailureAnnouncement => SafeName(
-        _session.WaitFor(() => Root.FindAllDescendants()
-            .FirstOrDefault(element => SafeAutomationId(element).StartsWith("DetailsFailureTitle-", StringComparison.Ordinal)))
-    );
-
     public Button SecondaryAction => WaitNamedButton("DetailsSecondaryAction");
 
     public void GoBack() => BackButton.Invoke();
@@ -50,11 +45,22 @@ internal sealed class AppDetailsPageDriver
             timeout
         );
 
-    public void WaitForLatestResult(string expected, TimeSpan? timeout = null)
-        => _session.WaitUntil(
-            () => LatestResult.Contains(expected, StringComparison.OrdinalIgnoreCase),
-            timeout
-        );
+    public string WaitForNewFailure(IReadOnlySet<string> existingOperationIds, string expected, TimeSpan timeout)
+    {
+        const string prefix = "DetailsFailureTitle-";
+        return _session.WaitFor(() =>
+        {
+            var titleId = FindById("DetailsLatestResult")?.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+                .Select(SafeAutomationId)
+                .FirstOrDefault(id => id.StartsWith(prefix, StringComparison.Ordinal));
+            var operationId = titleId?[prefix.Length..];
+            return !string.IsNullOrWhiteSpace(operationId)
+                && !existingOperationIds.Contains(operationId)
+                && LatestResult.Contains(expected, StringComparison.OrdinalIgnoreCase)
+                ? operationId
+                : null;
+        }, timeout);
+    }
 
     public Button RetryButton(string operationId)
         => WaitNamedButton($"DetailsRetry-{operationId}");
@@ -64,7 +70,7 @@ internal sealed class AppDetailsPageDriver
 
     // Behavior tests use the visible coarse title. The same TextBlock intentionally
     // exposes a richer semantic UIA Name for Stage 7 live announcements; callers that
-    // need that accessibility contract use SemanticFailureTitle/LatestFailureAnnouncement.
+    // need that accessibility contract use SemanticFailureTitle.
     public string FailureTitle(string operationId)
         => LeadingSentence(OptionalName($"DetailsFailureTitle-{operationId}"));
 

@@ -159,8 +159,13 @@ public sealed class AppDetailsTests
             home.OpenDetails(FailureFixtureItemName);
 
             var details = new AppDetailsPageDriver(session);
+            var existingOperationIds = FixtureOperations.RetainedIds(FailureFixtureItemName);
             details.PrimaryAction.Invoke();
-            details.WaitForLatestResult("Installation error: exit status 7", TimeSpan.FromSeconds(60));
+            var operationId = details.WaitForNewFailure(
+                existingOperationIds,
+                "Installation error: exit status 7",
+                TimeSpan.FromSeconds(60)
+            );
             Assert.Equal("Installation failed", details.LatestResultHeading);
             Assert.Contains("Installation error: exit status 7", details.LatestResult, StringComparison.OrdinalIgnoreCase);
             session.CaptureCheckpoint("details-retained-failure", includeAutomationTree: true);
@@ -172,7 +177,11 @@ public sealed class AppDetailsTests
             home.OpenDetails(FailureFixtureItemName);
 
             details = new AppDetailsPageDriver(session);
-            details.WaitForLatestResult("Installation error: exit status 7", TimeSpan.FromSeconds(30));
+            session.WaitUntil(
+                () => details.FailureTitle(operationId) == "Installation failed"
+                    && details.LatestResult.Contains("Installation error: exit status 7", StringComparison.OrdinalIgnoreCase),
+                TimeSpan.FromSeconds(30)
+            );
             Assert.Equal("Installation failed", details.LatestResultHeading);
             Assert.Contains("Installation error: exit status 7", details.LatestResult, StringComparison.OrdinalIgnoreCase);
             session.CaptureCheckpoint("details-retained-failure-reopened");

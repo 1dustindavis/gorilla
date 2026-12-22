@@ -24,28 +24,22 @@ public sealed class ActivityRetryAdmissionTests
                 shell.WaitForRefreshComplete(TimeSpan.FromSeconds(30));
                 home.WaitForItemStatus(FailureFixtureItemName, "Not installed", TimeSpan.FromSeconds(30));
 
-                // The service intentionally retains recent operations across UI test
-                // processes. Capture the existing Ps1Failure identities so the later
-                // assertion targets the operation created by this test rather than an
-                // older retained row with the same failure message.
-                var activity = ActivityPageDriver.OpenFromCatalog(session);
-                var existingOperationIds = activity.OperationIdsForItem(FailureFixtureItemName);
-                activity.GoBack();
-
-                home.PrimaryActionButton(FailureFixtureItemName).Invoke();
+                var existingOperationIds = FixtureOperations.RetainedIds(FailureFixtureItemName);
+                home.EnabledInstallButton(FailureFixtureItemName).Invoke();
                 home.WaitForTerminalFeedbackContaining(
                     FailureFixtureItemName,
                     "Installation error: exit status 7",
                     TimeSpan.FromSeconds(60)
                 );
 
-                activity = ActivityPageDriver.OpenFromCatalog(session);
-                var failedEntry = activity.WaitForNewEntryWithDetail(
-                    "Installation error: exit status 7",
+                var activity = ActivityPageDriver.OpenFromCatalog(session);
+                var operationId = activity.WaitForNewOperationId(
+                    FailureFixtureItemName,
+                    "Install",
                     existingOperationIds,
-                    TimeSpan.FromSeconds(30)
+                    TimeSpan.FromSeconds(30),
+                    retryableFailureDetail: "Installation error: exit status 7"
                 );
-                var operationId = ActivityPageDriver.OperationId(failedEntry);
                 Assert.False(string.IsNullOrWhiteSpace(operationId));
                 activity.WaitForOperationState(operationId, "Failed", TimeSpan.FromSeconds(30));
 

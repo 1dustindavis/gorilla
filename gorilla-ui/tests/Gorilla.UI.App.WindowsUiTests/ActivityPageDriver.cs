@@ -122,46 +122,6 @@ internal sealed class ActivityPageDriver
             timeout
         );
 
-    public AutomationElement WaitForEntryWithDetail(string detail, TimeSpan? timeout = null)
-        => FindEntryAcrossVirtualizedList(
-            item =>
-            {
-                if (!EntryContainsDetail(item, detail))
-                {
-                    return false;
-                }
-
-                var operationId = OperationId(item);
-                return !string.IsNullOrWhiteSpace(operationId)
-                    && item.FindFirstDescendant(cf => cf.ByAutomationId($"ActivityRetry-{operationId}")) is not null;
-            },
-            $"Activity entry with detail '{detail}'",
-            timeout
-        );
-
-    public IReadOnlySet<string> OperationIdsForItem(string itemName)
-        => ListEntries()
-            .Where(item => SafeName(item).Contains(itemName, StringComparison.OrdinalIgnoreCase))
-            .Select(OperationId)
-            .Where(id => !string.IsNullOrWhiteSpace(id))
-            .ToHashSet(StringComparer.Ordinal);
-
-    public AutomationElement WaitForNewEntryWithDetail(
-        string detail,
-        IReadOnlySet<string> existingOperationIds,
-        TimeSpan? timeout = null
-    ) => FindEntryAcrossVirtualizedList(
-        item =>
-        {
-            var operationId = OperationId(item);
-            return !string.IsNullOrWhiteSpace(operationId)
-                && !existingOperationIds.Contains(operationId)
-                && EntryContainsDetail(item, detail);
-        },
-        $"new Activity entry with detail '{detail}'",
-        timeout
-    );
-
     public AutomationElement WaitForDifferentOperation(string itemName, string previousOperationId, TimeSpan? timeout = null)
         => FindEntryAcrossVirtualizedList(
             item =>
@@ -175,7 +135,8 @@ internal sealed class ActivityPageDriver
         string itemName,
         string action,
         IReadOnlySet<string> existingOperationIds,
-        TimeSpan? timeout = null
+        TimeSpan? timeout = null,
+        string? retryableFailureDetail = null
     )
     {
         // Keep the ID read inside the bounded search. WinUI can recycle the
@@ -195,8 +156,14 @@ internal sealed class ActivityPageDriver
                 var actionElement = item.FindFirstDescendant(
                     cf => cf.ByAutomationId($"ActivityAction-{operationId}")
                 );
-                return actionElement is not null
-                    && string.Equals(SafeName(actionElement), action, StringComparison.OrdinalIgnoreCase);
+                if (actionElement is null || !string.Equals(SafeName(actionElement), action, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                return retryableFailureDetail is null ||
+                    (EntryContainsDetail(item, retryableFailureDetail)
+                        && item.FindFirstDescendant(cf => cf.ByAutomationId($"ActivityRetry-{operationId}")) is not null);
             },
             $"new {action} Activity operation for '{itemName}'",
             timeout
@@ -204,7 +171,7 @@ internal sealed class ActivityPageDriver
         return operationId;
     }
 
-    public static string OperationId(AutomationElement entry) => SafeHelpText(entry);
+    private static string OperationId(AutomationElement entry) => SafeHelpText(entry);
 
     public void OpenDetails(string operationId)
     {
@@ -392,9 +359,6 @@ internal sealed class ActivityPageDriver
             lastError
         );
     }
-
-    private AutomationElement[] ListEntries()
-        => ListEntries(Items);
 
     private static AutomationElement[] ListEntries(AutomationElement items)
         => items.FindAllDescendants(cf => cf.ByControlType(ControlType.ListItem));

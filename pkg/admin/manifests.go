@@ -2,7 +2,6 @@ package admin
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -99,12 +98,6 @@ func displayRepositoryPath(repoPath, path string) string {
 
 // Validate checks every manifest, even ones that no current machine includes.
 func Validate(repo string) error {
-	return ValidateWithWarnings(repo, io.Discard)
-}
-
-// ValidateWithWarnings also reports unsupported settings in the package info
-// loaded to check manifest assignments.
-func ValidateWithWarnings(repo string, warnings io.Writer) error {
 	docs, err := loadRepositoryManifests(repo)
 	if err != nil {
 		return err
@@ -131,9 +124,6 @@ func ValidateWithWarnings(repo string, warnings io.Writer) error {
 	known := map[string]bool{}
 	for _, record := range records {
 		known[record.ItemName] = true
-		if len(record.Item.BlockingApps) > 0 {
-			fmt.Fprintf(warnings, "Warning: %s: Gorilla ignores blocking_apps. Installation can proceed while the listed apps are running.\n", displayRepositoryPath(repo, record.Path))
-		}
 	}
 	for _, name := range roots {
 		if !known[name] {

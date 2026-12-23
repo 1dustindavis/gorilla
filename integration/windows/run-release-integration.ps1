@@ -199,6 +199,34 @@ $currentPhase = "initialization"
 $targetedServiceInstalled = $false
 
 try {
+    # This PowerShell host stays alive throughout the run. The normal install
+    # below must still be able to install the same fixture without a blocker.
+    $currentPhase = "blocking app"
+    $configBlocked = Join-Path $configRoot "blocking.yaml"
+    Write-Config -ManifestName "integration-blocking" -Path $configBlocked -FileUrl $fileUrl
+    "name: integration-blocking`nmanaged_installs: [Ps1V1]" |
+        Set-Content -LiteralPath (Join-Path $repoRoot "manifests/integration-blocking.yaml")
+    $catalogPath = Join-Path $repoRoot "catalogs/integration.yaml"
+    $catalog = Get-Content -LiteralPath $catalogPath -Raw
+    $hostImage = (Get-Process -Id $PID).ProcessName
+    try {
+        $catalog.Replace("Ps1V1:", "Ps1V1:`n  blocking_apps: ['$hostImage']") |
+            Set-Content -LiteralPath $catalogPath -NoNewline
+        Run-Gorilla -ExePath $gorillaExePath -ConfigPath $configBlocked -Phase $currentPhase
+        Assert-Missing -Path $ps1Marker
+        $report = Get-Content -LiteralPath "$markerRoot\cache\GorillaReport.json" -Raw | ConvertFrom-Json
+        $item = $report.Results | Where-Object ItemName -eq "Ps1V1"
+        if ($item.Outcome -ne "skipped" -or $item.ErrorCode -ne "blocking_app_running") {
+            throw "Expected Ps1V1 to be skipped because $hostImage is running"
+        }
+        if (-not (Select-String -LiteralPath "$markerRoot\cache\gorilla.log" -Pattern "^INFO: .*Skipping install.*Ps1V1.*$hostImage.*running" -Quiet)) {
+            throw "Missing informational skip reason for Ps1V1 and $hostImage"
+        }
+        $results += "[PASS] Blocking app"
+    } finally {
+        Set-Content -LiteralPath $catalogPath -Value $catalog -NoNewline
+    }
+
     $currentPhase = "install"
     Run-Gorilla -ExePath $gorillaExePath -ConfigPath $configInstall -Phase "Install"
     Assert-Content -Path $exeMarker -Expected "1.0.0"

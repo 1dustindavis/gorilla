@@ -122,6 +122,21 @@ type ItemResult struct {
 
 var installerInstallResult = installer.InstallResult
 
+func runItem(name string, item catalog.Item, action, urlPackages, cachePath string, checkOnly bool) installer.Result {
+	// Keep diagnostics identifiable even for items without a display name.
+	if strings.TrimSpace(item.DisplayName) == "" {
+		item.DisplayName = name
+	}
+	result := installerInstallResult(item, action, urlPackages, cachePath, checkOnly)
+	if result.ItemName == "" {
+		result.ItemName = item.DisplayName
+	}
+	if result.Action == "" {
+		result.Action = action
+	}
+	return result
+}
+
 func skipArchitecture(name, action string, item catalog.Item) ItemResult {
 	message := fmt.Sprintf("Skipping %s of %q: requires native architecture %v", action, name, item.SupportedArchitectures)
 	gorillalog.Info(message)
@@ -171,11 +186,15 @@ func InstallResults(installs []string, catalogsMap map[int]map[string]catalog.It
 				return dependencyResult
 			}
 			if dependencyResult.Outcome == installer.OutcomeFailed || dependencyResult.Outcome == installer.OutcomeSkipped {
-				errorCode := "dependency_failed"
+				result := installer.Result{ItemName: itemName, Action: "install", Outcome: installer.OutcomeFailed, ErrorCode: "dependency_failed", Message: fmt.Sprintf("Dependency %s did not complete: %s", dependency, dependencyResult.Message)}
 				if dependencyResult.ErrorCode == "dependency_cycle" {
-					errorCode = "dependency_cycle"
+					result.ErrorCode = "dependency_cycle"
 				}
-				result := installer.Result{ItemName: itemName, Action: "install", Outcome: installer.OutcomeFailed, ErrorCode: errorCode, Message: fmt.Sprintf("Dependency %s did not complete: %s", dependency, dependencyResult.Message)}
+				if dependencyResult.Outcome == installer.OutcomeSkipped && dependencyResult.ErrorCode == installer.CodeBlockingAppRunning {
+					result.Outcome = installer.OutcomeSkipped
+					result.ErrorCode = installer.CodeBlockingAppRunning
+					gorillalog.Info(fmt.Sprintf("Skipping install of %q this run because dependency %q was skipped", itemName, dependency))
+				}
 				results = append(results, ItemResult{ItemName: itemName, Result: result})
 				completed[itemName] = result
 				state[itemName] = visitDone
@@ -183,13 +202,7 @@ func InstallResults(installs []string, catalogsMap map[int]map[string]catalog.It
 			}
 		}
 
-		result := installerInstallResult(item, "install", urlPackages, cachePath, checkOnly)
-		if result.ItemName == "" {
-			result.ItemName = item.DisplayName
-		}
-		if result.Action == "" {
-			result.Action = "install"
-		}
+		result := runItem(itemName, item, "install", urlPackages, cachePath, checkOnly)
 		results = append(results, ItemResult{ItemName: itemName, Result: result, Item: &item})
 		completed[itemName] = result
 		state[itemName] = visitDone
@@ -249,13 +262,7 @@ func actionResults(items []string, action string, catalogsMap map[int]map[string
 			})
 			continue
 		}
-		result := installerInstallResult(item, action, urlPackages, cachePath, checkOnly)
-		if result.ItemName == "" {
-			result.ItemName = item.DisplayName
-		}
-		if result.Action == "" {
-			result.Action = action
-		}
+		result := runItem(itemName, item, action, urlPackages, cachePath, checkOnly)
 		results = append(results, ItemResult{ItemName: itemName, Result: result, Item: &item})
 		if result.Restart == installer.RestartInitiated {
 			break

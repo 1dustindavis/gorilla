@@ -180,3 +180,35 @@ func TestResolveArchitectureVariants(t *testing.T) {
 		}
 	}
 }
+
+func TestBlockingAppDefersDependentsAndContinuesOtherInstalls(t *testing.T) {
+	previous := installerInstallResult
+	t.Cleanup(func() { installerInstallResult = previous })
+	installerInstallResult = func(item catalog.Item, action, _, _ string, _ bool) installer.Result {
+		switch item.DisplayName {
+		case "Shared":
+			return installer.Result{Outcome: installer.OutcomeSkipped, ErrorCode: installer.CodeBlockingAppRunning, Message: "Editor.exe is running"}
+		case "Other":
+			return installer.Result{Outcome: installer.OutcomeSucceeded}
+		default:
+			t.Fatalf("unexpected install %q", item.DisplayName)
+			return installer.Result{}
+		}
+	}
+	msi := catalog.InstallerItem{Type: "msi", Location: "example.msi"}
+	items := map[int]map[string]catalog.Item{1: {
+		"Parent": {Installer: msi, Dependencies: []string{"Child"}},
+		"Child":  {Installer: msi, Dependencies: []string{"Shared"}},
+		"Shared": {Installer: msi},
+		"Other":  {Installer: msi},
+	}}
+	results := InstallResults([]string{"Parent", "Other"}, items, "", "", false)
+	if len(results) != 4 || results[3].Result.Outcome != installer.OutcomeSucceeded {
+		t.Fatalf("expected unrelated work to proceed: %+v", results)
+	}
+	for _, entry := range results[:3] {
+		if entry.Result.Outcome != installer.OutcomeSkipped || entry.Result.ErrorCode != installer.CodeBlockingAppRunning {
+			t.Fatalf("expected temporary skip: %+v", entry)
+		}
+	}
+}

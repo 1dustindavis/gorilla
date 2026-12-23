@@ -126,6 +126,22 @@ public class HomeViewModelRetryTests
     }
 
     [Fact]
+    public void RecoveryPresentation_ExplainsBlockingAppAndAllowsRetry()
+    {
+        const string message = "Skipped because editor.exe is running";
+        var operation = new UiOperationPresentation(
+            "blocked", CatalogAction.Install, OperationState.Completed, null,
+            new Result(Outcome.Interrupted, "execution_interrupted", "blocking_app_running", message),
+            message, Now
+        );
+
+        var recovery = OperationRecoveryPresentationMapper.Map(operation, UiItem(installAllowed: true), false);
+
+        Assert.Equal(message, recovery.UserMessage);
+        Assert.True(recovery.CanRetry);
+    }
+
+    [Fact]
     public void RecoveryPresentation_PreservesStructuredTechnicalDetail()
     {
         var operation = new UiOperationPresentation(

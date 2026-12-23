@@ -5,9 +5,26 @@ import (
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/appcatalog"
+	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/installer"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 )
+
+func TestBlockingAppPreservesSkipReason(t *testing.T) {
+	execution := installer.Result{
+		Outcome: installer.OutcomeSkipped, ErrorCode: installer.CodeBlockingAppRunning,
+		Message: "Skipped because editor.exe is running",
+	}
+	for _, action := range []string{actionInstallItem, actionRemoveItem} {
+		for _, refreshErr := range []error{nil, errors.New("refresh unavailable")} {
+			got := verifyManagedItemResultFromDetails(config.Configuration{}, action, "Editor", execution, nil, refreshErr)
+			if got.Outcome != appcatalog.Interrupted || got.Code != "execution_interrupted" ||
+				got.DetailCode != execution.ErrorCode || got.Message != execution.Message {
+				t.Fatalf("%s lost the blocking app reason: %+v", action, got)
+			}
+		}
+	}
+}
 
 func TestClassifyInstallOperationResult(t *testing.T) {
 	satisfied := appcatalog.Item{Observation: appcatalog.Observation{State: appcatalog.Installed, InstallRequirement: appcatalog.RequirementSatisfied}}

@@ -26,6 +26,7 @@ var (
 	// These abstractions allows us to override when testing
 	execCommand       = exec.Command
 	statusCheckStatus = status.CheckStatusWithPackages
+	findBlockingApp   = runningBlockingApp
 	runCommand        = runCMD
 )
 
@@ -44,6 +45,9 @@ const (
 	OutcomeSkipped        Outcome = "skipped"
 	OutcomeFailed         Outcome = "failed"
 )
+
+// CodeBlockingAppRunning identifies an expected, temporary skip.
+const CodeBlockingAppRunning = "blocking_app_running"
 
 // Result is the structured result of one install, update, or uninstall
 // attempt. ErrorCode is stable enough for service/UI branching; Message keeps
@@ -534,6 +538,26 @@ var (
 	uninstallItemFunc itemAction = uninstallItemResult
 )
 
+func processName(name string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".exe")
+}
+
+func blockingApp(apps []string) (string, error) {
+	if len(apps) == 0 {
+		return "", nil
+	}
+	names := make(map[string]bool, len(apps))
+	for _, app := range apps {
+		if name := processName(app); name != "" {
+			names[name] = true
+		}
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	return findBlockingApp(names)
+}
+
 // Install determines if action needs to be taken on a item and then
 // calls the appropriate function to install or uninstall
 func Install(item catalog.Item, installerType, urlPackages, cachePath string, checkOnly bool) string {
@@ -562,6 +586,17 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 	// If no action is needed, return
 	if !actionNeeded {
 		return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeAlreadyCurrent, Message: "Item not needed"}
+	}
+
+	// Check only work that is needed, before preparing files or running hooks.
+	app, err := blockingApp(item.BlockingApps)
+	if err != nil {
+		return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "blocking_app_check_failed", Message: fmt.Sprintf("Unable to check blocking apps: %v", err)}
+	}
+	if app != "" {
+		msg := fmt.Sprintf("Skipping %s of %q this run because %q is running", installerType, item.DisplayName, app)
+		gorillalog.Info(msg)
+		return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeSkipped, ErrorCode: CodeBlockingAppRunning, Message: msg}
 	}
 
 	// Install or uninstall the item

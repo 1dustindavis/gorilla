@@ -43,6 +43,7 @@ public static class OperationRecoveryPresentationMapper
         "invalid_dependency",
         "managed_run_failed",
         "service_canceled",
+        "blocking_app_running",
         "catalog_refresh_failed",
         "catalog_item_unavailable",
         "selection_read_failed",

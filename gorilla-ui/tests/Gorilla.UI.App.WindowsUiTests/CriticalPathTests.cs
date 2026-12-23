@@ -87,7 +87,7 @@ public sealed class CriticalPathTests
             shell.WaitForFreshnessContaining("Updated", TimeSpan.FromSeconds(30));
             Assert.True(File.Exists(cachePath), $"Expected startup cache at {cachePath}.");
 
-            var actionTop = home.PrimaryActionTop(FixtureItemName);
+            var gridTop = VisibleGridTop(home);
             var originalAttributes = File.GetAttributes(cachePath);
             try
             {
@@ -97,8 +97,11 @@ public sealed class CriticalPathTests
                 shell.WaitForDegradedWarningContaining("couldn't save the latest catalog", TimeSpan.FromSeconds(15));
 
                 Assert.True(home.HasItem(FixtureItemName));
-                Assert.True(home.PrimaryActionButton(FixtureItemName).IsEnabled);
-                Assert.InRange(home.PrimaryActionTop(FixtureItemName), actionTop - 1.0, actionTop + 1.0);
+                Assert.InRange(VisibleGridTop(home), gridTop - 1.0, gridTop + 1.0);
+                home.EnsureItemVisible(FixtureItemName);
+                var action = home.PrimaryActionButton(FixtureItemName);
+                Assert.True(action.IsEnabled);
+                Assert.True(action.BoundingRectangle.Height > 0);
                 Assert.Contains("Updated", shell.FreshnessText, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("couldn't refresh", shell.DegradedWarningText, StringComparison.OrdinalIgnoreCase);
                 session.CaptureCheckpoint("cache-write-degraded", includeAutomationTree: true);
@@ -231,15 +234,17 @@ public sealed class CriticalPathTests
             Assert.DoesNotContain("Updated", shell.FreshnessText, StringComparison.OrdinalIgnoreCase);
             Assert.False(shell.HasNoCachedDataState());
 
+            home.EnsureItemVisible(FixtureItemName);
             var action = home.PrimaryActionButton(FixtureItemName);
             Assert.True(action.IsEnabled);
-            var actionTop = home.PrimaryActionTop(FixtureItemName);
+            Assert.True(action.BoundingRectangle.Height > 0);
+            var gridTop = VisibleGridTop(home);
             action.Invoke();
             shell.WaitForInfrastructureWarningContaining("couldn't start that action", TimeSpan.FromSeconds(15));
 
             Assert.Equal(1, shell.InfrastructureWarningPresentationCount());
             Assert.DoesNotContain("Exception", shell.InfrastructureWarningText, StringComparison.OrdinalIgnoreCase);
-            Assert.InRange(home.PrimaryActionTop(FixtureItemName), actionTop - 1.0, actionTop + 1.0);
+            Assert.InRange(VisibleGridTop(home), gridTop - 1.0, gridTop + 1.0);
             var technicalDetails = shell.OpenAndReadInfrastructureTechnicalDetails();
             Assert.Contains("Exception type:", technicalDetails, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Exception message:", technicalDetails, StringComparison.OrdinalIgnoreCase);
@@ -275,6 +280,15 @@ public sealed class CriticalPathTests
             Assert.Contains("no saved catalog", shell.DegradedWarningText, StringComparison.OrdinalIgnoreCase);
             session.CaptureCheckpoint("service-unavailable-no-cache", includeAutomationTree: true);
         });
+    }
+
+    private static double VisibleGridTop(HomePageDriver home)
+    {
+        // A footer can legitimately clip lower rows on small displays.
+        // The grid's top edge must remain in place even when its height changes.
+        var bounds = home.CatalogItems.BoundingRectangle;
+        Assert.True(bounds.Width > 0 && bounds.Height > 0, $"Expected visible catalog bounds, got {bounds}.");
+        return bounds.Top;
     }
 
     private static string RequiredPath(string variableName)

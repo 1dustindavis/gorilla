@@ -29,7 +29,10 @@ public sealed class CatalogSurfaceTests
             // UIA measures the inner Border in physical pixels. The grid slot
             // includes the GridViewItem's 10 DIP right margin.
             var slotWidth = home.CardWidth(FixtureItemName) / session.WindowScale + 10;
-            Assert.InRange(slotWidth, 299.5, 340.5);
+            // Allow extra room for enlarged text independently of display DPI.
+            // At default text size the compact slot must still be 300–340 DIP.
+            var textScale = new global::Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+            Assert.InRange(slotWidth, 299.5, 340.5 + 220 * (textScale - 1));
             Assert.False(home.HasDescriptionElement(FixtureItemName));
             Assert.False(home.HasDescriptionElement(FailureFixtureItemName));
             Assert.False(home.HasDescriptionElement(InstalledFixtureItemName));

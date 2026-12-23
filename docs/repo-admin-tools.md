@@ -74,6 +74,8 @@ Keep using one file per build in `packages-info`.
 
 Gorilla builds the new catalogs in a temporary directory first. It replaces `catalogs/` only after the full build succeeds.
 
+On macOS and Linux, the first build creates `catalogs/` with mode `0755` subject to your umask. Rebuilds preserve the directory's permission bits and require owner write access.
+
 Package-info can still use the normal catalog fields, including display name, description, icon, dependencies, checks, installer/uninstaller settings, blocking apps, and pre/post-install scripts.
 
 See [the package-info example](../examples/example_package-info.yaml).

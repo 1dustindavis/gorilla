@@ -59,14 +59,35 @@ If there is no saved data and Gorilla cannot load fresh data, App Catalog shows 
 
 ## Installing App Catalog
 
-App Catalog is included in Gorilla's versioned MSIX package. For example:
+App Catalog is included in Gorilla's versioned MSIX package. For a first installation, run this command in an elevated PowerShell window and substitute the downloaded package name.
 
 ```powershell
-Add-AppxPackage -Path .\gorilla-2.30.0.msix -ForceUpdateFromAnyVersion
+Add-AppxPackage -Path .\gorilla-2.31.17.msix
 ```
 
 The package installs App Catalog and the Gorilla Windows service. The service does the privileged work such as checking software state and installing or removing apps; App Catalog is the user interface for requesting and viewing that work.
 
 App Catalog needs Gorilla configuration with at least one `optional_installs` assignment before software will appear. Gorilla's normal scheduled management continues even when App Catalog is closed.
+
+## Upgrading an existing MSIX installation
+
+Windows can reject an in-place upgrade with `0x80073D02` while App Catalog or the packaged service is running. Schedule a maintenance window, prevent new work and let current installs, removals and scheduled runs finish. Close App Catalog in all sessions.
+
+Run `gorilla.exe -S GetExecutionStatus` and wait for `idle`. Older releases such as v2.31.0 lack this command. For those releases check Activity and the [service log](windows-service.md#service-commands) for completion. Postpone the upgrade if you cannot confirm that work has finished.
+
+In an elevated PowerShell window for the account with the package installed, replace the example path with the newer signed MSIX.
+
+```powershell
+Stop-Service -Name gorilla -ErrorAction Stop
+try {
+    Add-AppxPackage -Path .\gorilla-2.31.17.msix -ErrorAction Stop
+} finally {
+    Start-Service -Name gorilla -ErrorAction Stop
+}
+gorilla.exe -version
+gorilla.exe -S ListOptionalInstalls
+```
+
+Confirm the new version and successful service response. Reopen App Catalog and check your selections. If Windows still reports the package in use, check other sessions for open Gorilla processes before retrying. Keep the existing package, configuration and service manifest in place.
 
 For contributor and implementation details, see [`gorilla-ui/ARCHITECTURE.md`](../gorilla-ui/ARCHITECTURE.md) and [`gorilla-ui/README.md`](../gorilla-ui/README.md).

@@ -96,6 +96,7 @@ jobs:
     outputs:
       tag: ${{ steps.release.outputs.tag }}
       previous_tag: ${{ steps.release.outputs.previous_tag }}
+      upgrade_from: ${{ steps.stable_msix.outputs.tag }}
       files: ${{ steps.release.outputs.files }}
       checksums: ${{ steps.release.outputs.checksums }}
       artifact_ids: ${{ steps.admin.outputs.artifact-id }},${{ steps.exe.outputs.artifact-id }},${{ steps.msix.outputs.artifact-id }}
@@ -425,25 +426,7 @@ jobs:
           throw "Expected the packaged MSIX to be unsigned before Artifact Signing, but status was $($signature.Status)."
         }
 
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $archive = [System.IO.Compression.ZipFile]::OpenRead($packagePath)
-        try {
-          $manifestEntry = $archive.GetEntry("AppxManifest.xml")
-          if ($null -eq $manifestEntry) {
-            throw "Produced MSIX does not contain AppxManifest.xml."
-          }
-
-          $reader = New-Object System.IO.StreamReader($manifestEntry.Open())
-          try {
-            [xml]$packagedManifest = $reader.ReadToEnd()
-          } finally {
-            $reader.Dispose()
-          }
-        } finally {
-          $archive.Dispose()
-        }
-
-        $packagedVersion = $packagedManifest.Package.Identity.Version
+        $packagedVersion = (& ./integration/windows/get-msix-identity.ps1 -Path $packagePath).Version
         if ($packagedVersion -cne $Env:MSIX_VERSION) {
           throw "Produced MSIX has Identity Version '$packagedVersion'; expected '$Env:MSIX_VERSION'."
         }
@@ -451,6 +434,38 @@ jobs:
         Write-Host "Validated unsigned MSIX"
         Write-Host "  Path: $packagePath"
         Write-Host "  Identity Version: $packagedVersion"
+
+    # PREVIOUS_RELEASE_TAG can be a prerelease for changelog purposes. Always
+    # exercise the upgrade from the version offered to stable users.
+    - name: Download the latest stable Gorilla MSIX for upgrade validation
+      id: stable_msix
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
+        $stable = Invoke-RestMethod -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/latest" -Headers $headers
+        if ($stable.draft -or $stable.prerelease -or $stable.tag_name -cnotmatch '^v(\d+\.\d+\.\d+)$') {
+          throw "Expected a published stable Gorilla release tagged vX.Y.Z."
+        }
+        $version = $Matches[1]
+        $name = "gorilla-$version.msix"
+        $assets = @($stable.assets | Where-Object name -CEQ $name)
+        if ($assets.Count -ne 1) {
+          throw "Expected exactly one $name on stable release $($stable.tag_name)."
+        }
+
+        $path = Join-Path $env:RUNNER_TEMP "gorilla-stable.msix"
+        $headers.Accept = "application/octet-stream"
+        Invoke-WebRequest -Uri $assets[0].url -Headers $headers -OutFile $path
+        if ("sha256:$((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)" -ne $assets[0].digest) {
+          throw "Downloaded $name does not match the SHA-256 digest published by GitHub."
+        }
+        if ((& ./integration/windows/get-msix-identity.ps1 -Path $path).Version -cne "$version.0") {
+          throw "Downloaded $name does not match stable release $($stable.tag_name)."
+        }
+        "tag=$($stable.tag_name)" >> $env:GITHUB_OUTPUT
+        Write-Host "Testing upgrade from $($stable.tag_name) to $env:RELEASE_TAG"
 
     - name: Login to Azure with GitHub OIDC
       uses: Azure/login@7ddb5af1ef8758cf1353cf3b42f940aee27ba21c # v3.0.2
@@ -531,6 +546,7 @@ jobs:
         make ui-windows-test-build verify-release-artifacts `
           GORILLA_RELEASE_EXE="$env:GITHUB_WORKSPACE\build\$env:RELEASE_EXE_NAME" `
           GORILLA_RELEASE_MSIX="$env:GITHUB_WORKSPACE\build\$env:RELEASE_MSIX_NAME" `
+          GORILLA_PREVIOUS_MSIX="$env:RUNNER_TEMP\gorilla-stable.msix" `
           RELEASE_INTEGRATION_WORK_ROOT="$env:RUNNER_TEMP\gorilla-release-integration" `
           INSTALLED_PRODUCT_WORK_ROOT="$env:RUNNER_TEMP\gorilla-installed-product"
 
@@ -556,6 +572,7 @@ jobs:
           ${{ runner.temp }}/release-validation-diagnostics
           ${{ runner.temp }}/gorilla-release-integration/fixture/configs
           ${{ runner.temp }}/gorilla-installed-product/installed-product-evidence
+          ${{ runner.temp }}/gorilla-installed-product/upgrade/installed-product-evidence
           ${{ github.workspace }}/build/windows-integration/ui-evidence
         if-no-files-found: warn
         retention-days: 90
@@ -603,11 +620,19 @@ jobs:
     - name: Verify release files before publication
       shell: bash
       env:
+        GH_TOKEN: ${{ github.token }}
+        UPGRADE_FROM: ${{ needs.build.outputs.upgrade_from }}
         CHECKSUMS: ${{ needs.build.outputs.checksums }}
         FILES: ${{ needs.build.outputs.files }}
       run: |
         : "${RELEASE_TAG:?}" "${PREVIOUS_RELEASE_TAG:?}" "${FILES:?}"
         sha256sum --check --strict <<< "$CHECKSUMS"
+        # A publish-only rerun can reuse validation against a superseded stable release.
+        latest_stable=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+        if [[ -z "$UPGRADE_FROM" || "$latest_stable" != "$UPGRADE_FROM" ]]; then
+          echo "::error::The stable release changed since upgrade testing. Rerun the full release workflow."
+          exit 1
+        fi
 
     - name: Prepare prerelease notes
       if: github.event_name == 'push'

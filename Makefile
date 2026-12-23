@@ -35,6 +35,7 @@ GO_COVERAGE_SUMMARY ?= $(GO_COVERAGE_DIR)/summary.txt
 RELEASE_USE_PREBUILT_FIXTURES ?= 0
 GORILLA_RELEASE_EXE ?=
 GORILLA_RELEASE_MSIX ?=
+GORILLA_PREVIOUS_MSIX ?=
 GO111MODULE = on
 
 ifneq ($(OS), Windows_NT)
@@ -91,7 +92,7 @@ define HELP_TEXT
 	make ui-e2e-test     - Run critical FlaUI E2E against existing source builds
 	make verify-release-artifacts GORILLA_RELEASE_EXE=... GORILLA_RELEASE_MSIX=... - Run both artifact checks with prebuilt UI tests
 	make release-integration GORILLA_RELEASE_EXE=... - Test a supplied release binary against installer fixtures
-	make installed-product-integration GORILLA_RELEASE_MSIX=... - Install the produced MSIX and validate service/UI/package interoperability
+	make installed-product-integration GORILLA_RELEASE_MSIX=... [GORILLA_PREVIOUS_MSIX=...] - Test fresh installation and optionally an in-place upgrade
 
 	make mutation        - Run the selected Go and UI Core mutation suites
 	make mutation-go     - Run Gremlins against selected pure Go logic
@@ -274,6 +275,9 @@ ifeq ($(strip $(GORILLA_RELEASE_MSIX)),)
 	@exit 1
 else
 	pwsh -NoProfile -ExecutionPolicy Bypass -File integration/windows/run-installed-product-integration.ps1 -WorkRoot "$(INSTALLED_PRODUCT_WORK_ROOT)" -GorillaMsixPath "$(GORILLA_RELEASE_MSIX)" -GorillaReleaseExePath "$(GORILLA_RELEASE_EXE)"
+ifneq ($(strip $(GORILLA_PREVIOUS_MSIX)),)
+	pwsh -NoProfile -ExecutionPolicy Bypass -File integration/windows/run-installed-product-integration.ps1 -WorkRoot "$(INSTALLED_PRODUCT_WORK_ROOT)/upgrade" -GorillaMsixPath "$(GORILLA_RELEASE_MSIX)" -GorillaReleaseExePath "$(GORILLA_RELEASE_EXE)" -PreviousGorillaMsixPath "$(GORILLA_PREVIOUS_MSIX)"
+endif
 endif
 else
 	@echo "installed-product-integration requires Windows"

@@ -15,6 +15,21 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestPipeConnectTimeout(t *testing.T) {
+	for action, want := range map[string]time.Duration{
+		actionGetExecutionStatus:    5 * time.Second,
+		actionListOptionalInstalls:  5 * time.Second,
+		actionInstallItem:           30 * time.Second,
+		actionRemoveItem:            30 * time.Second,
+		actionStreamOperationStatus: 30 * time.Second,
+		actionRun:                   30 * time.Second,
+	} {
+		if got := pipeConnectTimeout(action); got != want {
+			t.Errorf("pipeConnectTimeout(%q) = %v, want %v", action, got, want)
+		}
+	}
+}
+
 func TestSendCommandReturnsErrorWhenServiceClosesWithoutEnvelope(t *testing.T) {
 	pipeName := fmt.Sprintf("gorilla-client-close-%d", time.Now().UnixNano())
 	pipePath := servicePipePath(pipeName)

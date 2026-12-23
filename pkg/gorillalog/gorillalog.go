@@ -37,7 +37,7 @@ var (
 // - Follow-up implementation should add bounded retention/rotation and standardized
 //   correlation fields (requestId, operationId, operation, state, result, durationMs).
 
-// NewLog creates a file and points a new logging instance at it.
+// NewLog requires the application state directory. File logging is best effort.
 func NewLog(cfg config.Configuration) error {
 	logMu.Lock()
 	defer logMu.Unlock()
@@ -47,29 +47,32 @@ func NewLog(cfg config.Configuration) error {
 	verbose = cfg.Verbose
 	checkonly = cfg.CheckOnly
 
+	closeLogLocked()
+
 	// Skip log if checkonly is active
 	if checkonly {
 		return nil
 	}
 
 	// Create the log directory
-	logPath = filepath.Join(cfg.AppDataPath, "gorilla.log")
-	err := os.MkdirAll(filepath.Dir(logPath), 0755)
+	path := filepath.Join(cfg.AppDataPath, "gorilla.log")
+	err := os.MkdirAll(filepath.Dir(path), 0755)
 	if err != nil {
-		return fmt.Errorf("unable to create log directory %s: %w", filepath.Dir(logPath), err)
+		return fmt.Errorf("unable to create log directory %s: %w", filepath.Dir(path), err)
 	}
 
-	_ = rotateLogIfNeeded(logPath)
+	_ = rotateLogIfNeeded(path)
 
 	// Create the log file
-	file, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
-		return fmt.Errorf("unable to open log file %s: %w", logPath, err)
+		// Leave logPath unset to avoid retrying on every message. The next
+		// run will try again, and normal console diagnostics remain enabled.
+		fmt.Fprintf(os.Stderr, "WARN: continuing without file logging: %v\n", err)
+		return nil
 	}
 
-	if logFile != nil {
-		_ = logFile.Close()
-	}
+	logPath = path
 	logFile = file
 
 	// Configure the `log` package to use our file
@@ -85,12 +88,15 @@ func Close() {
 	logMu.Lock()
 	defer logMu.Unlock()
 
-	if logFile == nil {
-		return
-	}
+	closeLogLocked()
+}
+
+func closeLogLocked() {
 	log.SetOutput(io.Discard)
-	_ = logFile.Close()
-	logFile = nil
+	if logFile != nil {
+		_ = logFile.Close()
+		logFile = nil
+	}
 	logPath = ""
 }
 
@@ -193,7 +199,7 @@ func rotateLogIfNeeded(path string) error {
 		}
 		return err
 	}
-	if info.Size() < logMaxSizeBytes {
+	if !info.Mode().IsRegular() || info.Size() < logMaxSizeBytes {
 		return nil
 	}
 

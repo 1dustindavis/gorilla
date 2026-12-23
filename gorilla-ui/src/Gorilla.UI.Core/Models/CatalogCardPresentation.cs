@@ -158,15 +158,21 @@ public static class CatalogCardPresentationMapper
             return default;
         }
 
-        // The card has room for a short title. Keep the complete feedback for
-        // the live announcement and tooltip.
-        var details = OperationDisplay.Details(result);
-        return result.Outcome switch
+        var summary = result.Outcome switch
         {
-            Outcome.Failed => (operation.Action == CatalogAction.Remove ? "Removal failed" : "Installation failed", $"Failed: {details}"),
-            Outcome.Unverified => ("Unable to verify", $"Unable to verify: {details}"),
-            Outcome.Interrupted => ("Interrupted", $"Interrupted: {details}"),
-            _ => default,
+            Outcome.Failed => operation.Action == CatalogAction.Remove ? "Removal failed" : "Installation failed",
+            Outcome.Unverified => "Unable to verify",
+            Outcome.Interrupted => "Interrupted",
+            _ => null,
         };
+        if (summary is null)
+        {
+            return default;
+        }
+
+        // Tooltips and live announcements follow the same diagnostic boundary as Details.
+        var message = OperationRecoveryPresentationMapper.UserMessage(result, operation.Message);
+        var prefix = result.Outcome == Outcome.Failed ? "Failed" : summary;
+        return (summary, message is null ? summary : $"{prefix}: {message}");
     }
 }

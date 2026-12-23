@@ -195,6 +195,19 @@ public sealed class CatalogCardPresentationMapperTests
         Assert.Equal("Failed: Installer returned exit status 7", item.CardPresentation.TerminalFeedbackText);
     }
 
+    [Fact]
+    public void Failure_UnknownResultCodeFallsBackToRemovalSummary()
+    {
+        var item = Item(ObservedState.Installed, installAllowed: false, removeAllowed: true);
+        item.LatestOperation = TerminalOperation(Outcome.Failed, "Diagnostic") with
+        {
+            Action = CatalogAction.Remove,
+            Result = new Result(Outcome.Failed, "future_result"),
+        };
+
+        Assert.Equal("Removal failed", item.CardPresentation.TerminalFeedbackText);
+    }
+
     [Theory]
     [InlineData(Outcome.Succeeded)]
     [InlineData(Outcome.AlreadySatisfied)]
@@ -247,7 +260,13 @@ public sealed class CatalogCardPresentationMapperTests
         Action: CatalogAction.Install,
         State: OperationState.Completed,
         ProgressPercent: null,
-        Result: new Result(outcome, "terminal", Message: message),
+        Result: new Result(outcome, outcome switch
+        {
+            Outcome.Failed => "execution_failed",
+            Outcome.Unverified => "verification_unavailable",
+            Outcome.Interrupted => "execution_interrupted",
+            _ => "completed",
+        }, Message: message),
         Message: message,
         TimestampUtc: DateTimeOffset.Parse("2026-09-11T15:00:00Z")
     );

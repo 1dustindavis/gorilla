@@ -197,7 +197,7 @@ public static class OperationRecoveryPresentationMapper
         };
     }
 
-    private static string? UserMessage(Result? result, string operationMessage)
+    internal static string? UserMessage(Result? result, string operationMessage)
     {
         if (result is null || !KnownResultCodes.Contains(result.Code))
         {

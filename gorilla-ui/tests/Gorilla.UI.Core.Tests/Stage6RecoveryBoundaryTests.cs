@@ -190,7 +190,7 @@ public class Stage6RecoveryBoundaryTests
     [Theory]
     [InlineData("future_backend_detail", "Future backend diagnostic that should not become primary UI")]
     [InlineData("installer_failed", "System.InvalidOperationException: installer bridge failed")]
-    public void DetailsPresentation_DoesNotRestoreSuppressedRecoveryDiagnostic(string detailCode, string diagnostic)
+    public void DetailsAndCard_DoNotRestoreSuppressedRecoveryDiagnostic(string detailCode, string diagnostic)
     {
         var item = UiItem();
         item.LatestOperation = FailedPresentation("details-op", detailCode, diagnostic);
@@ -202,6 +202,8 @@ public class Stage6RecoveryBoundaryTests
         Assert.Null(details.LatestFailureMessage);
         Assert.False(details.HasLatestFailureMessage);
         Assert.Contains(diagnostic, details.LatestTechnicalDetails);
+        Assert.Equal("Installation failed", item.CardPresentation.TerminalFeedbackSummary);
+        Assert.Equal("Installation failed", item.CardPresentation.TerminalFeedbackText);
     }
 
     private static HomeViewModel CreateViewModel(IGorillaServiceClient client)

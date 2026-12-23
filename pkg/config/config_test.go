@@ -95,6 +95,7 @@ func Example() {
 	// Options:
 	// -c, -config         path to configuration file in yaml format
 	// -C, -checkonly	    enable check only mode
+	// -run-summary        write a standalone managed run summary as JSON to stdout
 	// -v, -verbose        enable verbose output
 	// -d, -debug          enable debug output
 	// -a, -about          displays the version number and other build info

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -115,11 +116,34 @@ func executeManagedRun(cfg config.Configuration, serviceRun bool) (managedrun.Ru
 		return managedrun.RunResult{}, fmt.Errorf("unable to initialize logger: %w", err)
 	}
 	runReport := report.Start(cfg.Manifest, []string{}, cfg.CheckOnly)
+	if cfg.RunSummary && !serviceRun && !cfg.CheckOnly {
+		result, runErr := processManagedRun(cfg, serviceRun, runReport)
+		// Use only this invocation's results. The report on disk may be stale.
+		summary := struct {
+			Results          []report.ItemResult
+			RunErrorCode     string
+			ReportSaved      bool
+			RestartInitiated bool
+		}{
+			Results:          runReport.Results,
+			RunErrorCode:     runReport.RunErrorCode,
+			ReportSaved:      saveManagedReport(runReport, cfg.AppDataPath),
+			RestartInitiated: result.RestartInitiated,
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(summary); err != nil {
+			gorillalog.Warn("Unable to write run summary:", err)
+		}
+		return result, runErr
+	}
 	if cfg.CheckOnly {
 		defer printManagedReport(runReport)
 	} else {
 		defer saveManagedReport(runReport, cfg.AppDataPath)
 	}
+	return processManagedRun(cfg, serviceRun, runReport)
+}
+
+func processManagedRun(cfg config.Configuration, serviceRun bool, runReport *report.Report) (managedrun.RunResult, error) {
 	ctx, err := prepareManagedExecution(cfg, runReport)
 	if err != nil {
 		runReport.RunErrorCode = "repository_preparation_failed"
@@ -266,11 +290,13 @@ func printManagedReport(runReport *report.Report) {
 	}
 }
 
-func saveManagedReport(runReport *report.Report, appDataPath string) {
+func saveManagedReport(runReport *report.Report, appDataPath string) bool {
 	gorillalog.Info("Saving GorillaReport.json...")
 	if err := runReport.Save(appDataPath); err != nil {
 		gorillalog.Warn("Unable to save Gorilla report:", err)
+		return false
 	}
+	return true
 }
 
 // logManagedResultFailures makes result-aware failures observable in ordinary

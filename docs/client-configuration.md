@@ -41,7 +41,7 @@ Repository administration does not use client configuration. See [Repository adm
 
 ## Run report
 
-Each managed run, including an App Catalog install or removal, replaces `GorillaReport.json`.
+Each managed run, including an App Catalog install or removal, attempts to replace `GorillaReport.json`. If saving fails, the file can be missing, incomplete or left over from a previous run.
 
 - `Manifest` is the configured starting manifest. `Manifests`, `LocalManifests`, and `Catalog` list what Gorilla successfully loaded, in order.
 - `Conditions` shows the manifest, block number, line, and outcome for each [conditional assignment](manifests.md#conditional-assignments). It omits expressions and fact values.
@@ -49,3 +49,27 @@ Each managed run, including an App Catalog install or removal, replaces `Gorilla
 - `RunErrorCode` identifies a run-wide failure. If a file failed to load, check `FailedManifest` or `FailedCatalog`.
 
 Run `gorilla -C` to preview changes without replacing the saved report. Planned actions show up as `planned`. If a file fails to load, Gorilla prints a partial report and exits with an error.
+
+## Standalone automation
+
+For a standalone managed run, exit code 0 means Gorilla returned without a run-wide error. Individual items can fail or be skipped, a restart can interrupt processing, and saving the report can fail even with exit 0. Startup, execution-lock and repository errors can produce a nonzero exit.
+
+Use `-run-summary` to read the current run directly from stdout. Gorilla writes one JSON object and sends console diagnostics to stderr, including with `-v` or `-d`. It keeps the usual exit codes and still attempts to save the full report. The summary contains the same `Results` entries as the report, a `RunErrorCode` (empty on a normal run), `RestartInitiated` and `ReportSaved`. The last field describes this run's write, independently of the item results. Ignore any existing file if the summary is missing or `ReportSaved` is false.
+
+```powershell
+$json = & gorilla.exe -c .\config.yaml -run-summary
+$exitCode = $LASTEXITCODE
+if (!$json) { throw "No current run summary (exit $exitCode)" }
+$run = $json | ConvertFrom-Json -ErrorAction Stop
+if ($exitCode -ne 0 -or $run.RunErrorCode) {
+    throw "Run failed (exit $exitCode) $($run.RunErrorCode)"
+}
+if (!$run.ReportSaved) { Write-Warning "Could not save the current report" }
+if ($run.RestartInitiated) { Write-Warning "A restart stopped further processing" }
+$failed = @($run.Results | Where-Object Outcome -eq 'failed')
+$skipped = @($run.Results | Where-Object Outcome -eq 'skipped')
+$skipped | Select-Object ItemName, Action, ErrorCode
+if ($failed.Count) { throw "Failed items include $($failed.ItemName -join ', ')" }
+```
+
+A skipped item may be deferred or ineligible. Check its `ErrorCode` before deciding whether to retry. Startup errors can occur before a summary exists. Use `-C` separately for previews. Service commands such as `-S InstallItem:Example` acknowledge requests asynchronously and do not produce run summaries.

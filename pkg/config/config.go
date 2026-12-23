@@ -23,6 +23,7 @@ var (
 	helpDefault       = false
 	verboseArg        bool
 	verboseDefault    = false
+	runSummaryArg     bool
 	checkOnlyArg      bool
 	checkOnlyDefault  = false
 	versionArg        bool
@@ -59,6 +60,7 @@ Usage: gorilla.exe [options]
 Options:
 -c, -config         path to configuration file in yaml format
 -C, -checkonly	    enable check only mode
+-run-summary        write a standalone managed run summary as JSON to stdout
 -v, -verbose        enable verbose output
 -d, -debug          enable debug output
 -a, -about          displays the version number and other build info
@@ -95,6 +97,7 @@ type Configuration struct {
 	TLSClientCert  string   `yaml:"tls_client_cert,omitempty"`
 	TLSClientKey   string   `yaml:"tls_client_key,omitempty"`
 	TLSServerCert  string   `yaml:"tls_server_cert,omitempty"`
+	RunSummary     bool     `yaml:"-" json:"-"`
 	CachePath      string
 	ServiceMode    bool `yaml:"service_mode,omitempty"`
 	ServiceCommand string
@@ -128,6 +131,7 @@ func init() {
 	// Debug
 	flag.BoolVar(&debugArg, "debug", debugDefault, "")
 	flag.BoolVar(&debugArg, "d", debugDefault, "")
+	flag.BoolVar(&runSummaryArg, "run-summary", false, "")
 	// Checkonly
 	flag.BoolVar(&checkOnlyArg, "checkonly", checkOnlyDefault, "")
 	flag.BoolVar(&checkOnlyArg, "C", checkOnlyDefault, "")
@@ -249,6 +253,12 @@ func FromFlags() Configuration {
 	if checkonly && !cfg.CheckOnly {
 		cfg.CheckOnly = true
 	}
+	if runSummaryArg && (cfg.CheckOnly || serviceControlMode || serviceClientMode || serviceArg) {
+		fmt.Fprintln(os.Stderr, "-run-summary requires a standalone managed run without -checkonly")
+		osExit(1)
+		return Configuration{}
+	}
+	cfg.RunSummary = runSummaryArg
 	cfg.ConfigPath = configPath
 	cfg.ServiceMode = serviceArg
 	cfg.ServiceCommand = serviceCmdArg

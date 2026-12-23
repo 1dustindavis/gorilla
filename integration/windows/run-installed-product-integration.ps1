@@ -22,29 +22,12 @@ if (-not (Test-Path -LiteralPath $msixPath)) {
     throw "Produced Gorilla MSIX not found: $msixPath"
 }
 
-function Get-MsixIdentity {
-    param([string]$Path)
-
-    $archive = [System.IO.Compression.ZipFile]::OpenRead($Path)
-    try {
-        $stream = $archive.GetEntry("AppxManifest.xml").Open()
-        try {
-            $manifest = [xml]::new()
-            $manifest.Load($stream)
-            return $manifest.Package.Identity
-        } finally {
-            $stream.Dispose()
-        }
-    } finally {
-        $archive.Dispose()
-    }
-}
-
 $upgrade = -not [string]::IsNullOrWhiteSpace($PreviousGorillaMsixPath)
 if ($upgrade) {
     $previousPath = [System.IO.Path]::GetFullPath($PreviousGorillaMsixPath)
-    $previous = Get-MsixIdentity -Path $previousPath
-    $candidate = Get-MsixIdentity -Path $msixPath
+    $readIdentity = Join-Path $PSScriptRoot "get-msix-identity.ps1"
+    $previous = & $readIdentity -Path $previousPath
+    $candidate = & $readIdentity -Path $msixPath
     if ($previous.Name -ne $packageIdentityName -or $candidate.Name -ne $packageIdentityName -or
         $previous.Publisher -ne $candidate.Publisher -or [version]$previous.Version -ge [version]$candidate.Version) {
         throw "Upgrade validation needs two Gorilla packages with the same publisher and increasing versions"

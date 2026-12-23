@@ -26,7 +26,9 @@ Use the repository validation levels rather than ad-hoc test commands:
 - `make verify-e2e` — source-built WinUI/FlaUI critical workflows.
 - `make verify-release GORILLA_RELEASE_EXE=<path> GORILLA_RELEASE_MSIX=<path>` — produced binary/MSIX interoperability, installed `LocalSystem` service, packaged UI/service communication, representative fixtures, relaunch recovery, and uninstall cleanup on a disposable Windows host.
 
-To test an in-place upgrade, add `GORILLA_PREVIOUS_MSIX=<path>` to `make verify-release`. Supply an older signed Gorilla MSIX from the same publisher, such as v2.31.0. Keep both packages outside the disposable work directories. After fresh installation and UI validation, a second pass installs the older package, selects an optional app and stops the service. It then upgrades in place and verifies that the new service restores the selected app from unchanged configuration and selection files. See `<INSTALLED_PRODUCT_WORK_ROOT>/upgrade/installed-product-evidence` for the before and after snapshots.
+Before publishing any prerelease or stable release, Build Release requires a fresh installation and an in-place upgrade from GitHub’s latest stable Gorilla MSIX. A missing or mismatched stable package or a failed upgrade blocks publication. Ordinary PR builds do not require signed packages.
+
+To reproduce the upgrade locally, add `GORILLA_PREVIOUS_MSIX=<path>` to `make verify-release`. Supply an older signed Gorilla MSIX from the same publisher, such as v2.31.0. Keep both packages outside the disposable work directories. After fresh installation and UI validation, a second pass installs the older package, selects an optional app and stops the service. It then upgrades in place and verifies that the new service restores the selected app from unchanged configuration and selection files. See `<INSTALLED_PRODUCT_WORK_ROOT>/upgrade/installed-product-evidence` for the before and after snapshots.
 
 `make ui-lint` and `make ui-test` remain useful focused portable commands. `make ui-e2e-test` reuses existing source Windows builds when appropriate.
 

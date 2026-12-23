@@ -13,7 +13,8 @@ public enum CatalogCardActionKind
 public sealed record CatalogCardActionPresentation(
     CatalogCardActionKind Kind,
     string Label,
-    bool Enabled
+    bool Enabled,
+    string? HelpText = null
 );
 
 public sealed record CatalogCardPresentation(
@@ -21,6 +22,7 @@ public sealed record CatalogCardPresentation(
     string? VersionText,
     string? OperationText,
     string? TerminalFeedbackText,
+    string? TerminalFeedbackSummary,
     int? ProgressPercent,
     CatalogCardActionPresentation? PrimaryAction,
     CatalogCardActionPresentation? SecondaryAction
@@ -40,11 +42,13 @@ public static class CatalogCardPresentationMapper
     public static CatalogCardPresentation Map(UiOptionalInstallItem item)
     {
         var (primary, secondary) = MapActions(item);
+        var (summary, feedback) = TerminalFeedback(item);
         return new CatalogCardPresentation(
             ObservationText: CatalogObservationPresentation.StatusText(item),
             VersionText: VersionText(item),
             OperationText: OperationText(item),
-            TerminalFeedbackText: TerminalFeedbackText(item),
+            TerminalFeedbackText: feedback,
+            TerminalFeedbackSummary: summary,
             ProgressPercent: item.ActiveOperation?.ProgressPercent,
             PrimaryAction: primary,
             SecondaryAction: secondary
@@ -62,11 +66,13 @@ public static class CatalogCardPresentationMapper
                 item.CanInstall
             )
             : null;
+        var withdrawing = item.ObservedState == ObservedState.Absent && item.Policy?.Selection == Selection.Install;
         var remove = item.RemoveAllowed
             ? new CatalogCardActionPresentation(
                 CatalogCardActionKind.Remove,
                 "Remove",
-                item.CanRemove
+                item.CanRemove,
+                withdrawing ? "Clear this install request and uninstall the app if it is now installed." : null
             )
             : null;
 
@@ -133,32 +139,40 @@ public static class CatalogCardPresentationMapper
         return item.InitiatingAction is not null ? "Preparing…" : null;
     }
 
-    private static string? TerminalFeedbackText(UiOptionalInstallItem item)
+    private static (string? Summary, string? Feedback) TerminalFeedback(UiOptionalInstallItem item)
     {
         // Current work supersedes both transient admission feedback and retained
         // terminal feedback from a prior operation, including client-owned initiation.
         if (item.HasCurrentActivity)
         {
-            return null;
+            return default;
         }
 
         if (!string.IsNullOrWhiteSpace(item.TransientFeedback))
         {
-            return item.TransientFeedback;
+            return (item.TransientFeedback, item.TransientFeedback);
         }
 
-        if (item.LatestOperation?.Result is not { } result)
+        if (item.LatestOperation is not { Result: { } result } operation)
         {
-            return null;
+            return default;
         }
 
-        var details = OperationDisplay.Details(result);
-        return result.Outcome switch
+        var summary = result.Outcome switch
         {
-            Outcome.Failed => $"Failed: {details}",
-            Outcome.Unverified => $"Unable to verify: {details}",
-            Outcome.Interrupted => $"Interrupted: {details}",
+            Outcome.Failed => operation.Action == CatalogAction.Remove ? "Removal failed" : "Installation failed",
+            Outcome.Unverified => "Unable to verify",
+            Outcome.Interrupted => "Interrupted",
             _ => null,
         };
+        if (summary is null)
+        {
+            return default;
+        }
+
+        // Tooltips and live announcements follow the same diagnostic boundary as Details.
+        var message = OperationRecoveryPresentationMapper.UserMessage(result, operation.Message);
+        var prefix = result.Outcome == Outcome.Failed ? "Failed" : summary;
+        return (summary, message is null ? summary : $"{prefix}: {message}");
     }
 }

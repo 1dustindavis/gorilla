@@ -46,6 +46,13 @@ public class HomeViewModelCatalogPresentationTests
         viewModel.SearchQuery = "secure";
         Assert.Equal("GoogleChrome", Assert.Single(viewModel.Items).ItemName);
 
+        viewModel.SearchQuery = "  SeCuRe web  ";
+        Assert.Equal("GoogleChrome", Assert.Single(viewModel.Items).ItemName);
+        Assert.Equal("  SeCuRe web  ", viewModel.SearchQuery);
+
+        viewModel.SearchQuery = "  ";
+        Assert.Equal(2, viewModel.Items.Count);
+
         viewModel.SearchQuery = "browser-only-catalog";
         Assert.Empty(viewModel.Items);
 

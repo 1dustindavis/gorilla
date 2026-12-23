@@ -13,7 +13,7 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
+    <Grid RowDefinitions="Auto,Auto,*">
         <Grid.Resources>
             <ResourceDictionary>
                 <ResourceDictionary.ThemeDictionaries>
@@ -131,81 +131,9 @@
             </StackPanel>
         </Grid>
 
-        <Border
-            x:Name="CatalogDegradedBanner"
-            Grid.Row="1"
-            Margin="20,0,20,4"
-            Padding="10,8"
-            CornerRadius="6"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-            Visibility="Collapsed"
-            AutomationProperties.AutomationId="CatalogDegradedWarning">
-            <StackPanel Spacing="4">
-                <TextBlock
-                    x:Name="CatalogDegradedText"
-                    Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                    TextWrapping="Wrap"
-                    controls:LiveRegionAnnouncer.IsEnabled="True"
-                    AutomationProperties.AutomationId="CatalogDegradedWarningText"
-                    AutomationProperties.LiveSetting="Polite" />
-                <Expander
-                    x:Name="CatalogTechnicalDetails"
-                    Header="Technical details"
-                    Visibility="Collapsed"
-                    AutomationProperties.AutomationId="CatalogTechnicalDetails"
-                    AutomationProperties.Name="Catalog technical details">
-                    <TextBox
-                        x:Name="CatalogTechnicalDetailsText"
-                        IsReadOnly="True"
-                        AcceptsReturn="True"
-                        TextWrapping="Wrap"
-                        BorderThickness="0"
-                        Background="Transparent"
-                        AutomationProperties.AutomationId="CatalogTechnicalDetailsContent"
-                        AutomationProperties.Name="Catalog technical details content" />
-                </Expander>
-            </StackPanel>
-        </Border>
-
-        <Border
-            x:Name="InfrastructureWarningBanner"
-            Grid.Row="2"
-            Margin="20,0,20,4"
-            Padding="10,8"
-            CornerRadius="6"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-            Visibility="Collapsed"
-            AutomationProperties.AutomationId="InfrastructureWarning">
-            <StackPanel Spacing="4">
-                <TextBlock
-                    x:Name="InfrastructureWarningText"
-                    Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                    TextWrapping="Wrap"
-                    controls:LiveRegionAnnouncer.IsEnabled="True"
-                    AutomationProperties.AutomationId="InfrastructureWarningText"
-                    AutomationProperties.LiveSetting="Assertive" />
-                <Expander
-                    x:Name="InfrastructureTechnicalDetails"
-                    Header="Technical details"
-                    Visibility="Collapsed"
-                    AutomationProperties.AutomationId="InfrastructureTechnicalDetails"
-                    AutomationProperties.Name="Infrastructure warning technical details">
-                    <TextBox
-                        x:Name="InfrastructureTechnicalDetailsText"
-                        IsReadOnly="True"
-                        AcceptsReturn="True"
-                        TextWrapping="Wrap"
-                        BorderThickness="0"
-                        Background="Transparent"
-                        AutomationProperties.AutomationId="InfrastructureTechnicalDetailsContent"
-                        AutomationProperties.Name="Infrastructure warning technical details content" />
-                </Expander>
-            </StackPanel>
-        </Border>
-
         <Grid
             x:Name="RestartRequiredBanner"
-            Grid.Row="3"
+            Grid.Row="1"
             ColumnDefinitions="Auto,*,Auto"
             ColumnSpacing="10"
             Margin="20,0,20,4"
@@ -244,10 +172,86 @@
                 AutomationProperties.Name="Restart this PC…" />
         </Grid>
 
-        <Frame
-            x:Name="RootFrame"
-            Grid.Row="4"
-            AutomationProperties.AutomationId="NavigationFrame"
-            AutomationProperties.Name="App Catalog content" />
+        <!-- Keep the page anchored when warnings arrive during pointer interaction. -->
+        <Grid Grid.Row="2" RowDefinitions="*,Auto" SizeChanged="PageArea_SizeChanged">
+            <Frame
+                x:Name="RootFrame"
+                AutomationProperties.AutomationId="NavigationFrame"
+                AutomationProperties.Name="App Catalog content" />
+
+            <ScrollViewer x:Name="WarningArea" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <Border
+                        x:Name="CatalogDegradedBanner"
+                        Margin="20,0,20,4"
+                        Padding="10,8"
+                        CornerRadius="6"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        Visibility="Collapsed"
+                        AutomationProperties.AutomationId="CatalogDegradedWarning">
+                        <StackPanel Spacing="4">
+                            <TextBlock
+                                x:Name="CatalogDegradedText"
+                                Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                TextWrapping="Wrap"
+                                controls:LiveRegionAnnouncer.IsEnabled="True"
+                                AutomationProperties.AutomationId="CatalogDegradedWarningText"
+                                AutomationProperties.LiveSetting="Polite" />
+                            <Expander
+                                x:Name="CatalogTechnicalDetails"
+                                Header="Technical details"
+                                Visibility="Collapsed"
+                                AutomationProperties.AutomationId="CatalogTechnicalDetails"
+                                AutomationProperties.Name="Catalog technical details">
+                                <TextBox
+                                    x:Name="CatalogTechnicalDetailsText"
+                                    IsReadOnly="True"
+                                    AcceptsReturn="True"
+                                    TextWrapping="Wrap"
+                                    BorderThickness="0"
+                                    Background="Transparent"
+                                    AutomationProperties.AutomationId="CatalogTechnicalDetailsContent"
+                                    AutomationProperties.Name="Catalog technical details content" />
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+
+                    <Border
+                        x:Name="InfrastructureWarningBanner"
+                        Margin="20,0,20,4"
+                        Padding="10,8"
+                        CornerRadius="6"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        Visibility="Collapsed"
+                        AutomationProperties.AutomationId="InfrastructureWarning">
+                        <StackPanel Spacing="4">
+                            <TextBlock
+                                x:Name="InfrastructureWarningText"
+                                Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                TextWrapping="Wrap"
+                                controls:LiveRegionAnnouncer.IsEnabled="True"
+                                AutomationProperties.AutomationId="InfrastructureWarningText"
+                                AutomationProperties.LiveSetting="Assertive" />
+                            <Expander
+                                x:Name="InfrastructureTechnicalDetails"
+                                Header="Technical details"
+                                Visibility="Collapsed"
+                                AutomationProperties.AutomationId="InfrastructureTechnicalDetails"
+                                AutomationProperties.Name="Infrastructure warning technical details">
+                                <TextBox
+                                    x:Name="InfrastructureTechnicalDetailsText"
+                                    IsReadOnly="True"
+                                    AcceptsReturn="True"
+                                    TextWrapping="Wrap"
+                                    BorderThickness="0"
+                                    Background="Transparent"
+                                    AutomationProperties.AutomationId="InfrastructureTechnicalDetailsContent"
+                                    AutomationProperties.Name="Infrastructure warning technical details content" />
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
     </Grid>
 </Window>

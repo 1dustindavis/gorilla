@@ -8,14 +8,14 @@ App Catalog is Gorilla's Windows app for optional software. It gives users a sim
 
 ## What you can do
 
-App Catalog shows software assigned as `optional_installs` in Gorilla.
+App Catalog shows software assigned as `optional_installs` in Gorilla. Search matches the app name, item name, or description and ignores leading and trailing spaces.
 
 Depending on the app's current state, you may see actions such as:
 
 - **Install** — install the app and have Gorilla keep it installed.
 - **Update** — install an available update.
 - **Enable Updates** — start managing an app that is already installed so Gorilla keeps it installed and updated.
-- **Remove** — stop managing the app and uninstall it once.
+- **Remove** — stop managing the app and uninstall it once. If the app appears absent after a failed install, **Remove** clears the install request. If the app has been installed since the last refresh, Gorilla can uninstall it.
 
 Not every action is always available. Gorilla checks the computer's current state and Gorilla's catalog before allowing a change. The app details page shows the available action buttons without a separate action availability section.
 
@@ -45,7 +45,7 @@ Repositories can provide an optional icon for each catalog item. A square 256×2
 
 Open **Activity** to see installs and removals that are running or recently finished. You can close and reopen App Catalog without restarting work that is already running in the Gorilla service.
 
-If something fails, App Catalog shows a plain-language explanation. **Technical details** are available when more information is useful for troubleshooting.
+If something fails, hover over the card's status or open the app's details for more information. **Technical details** are available when more information is useful for troubleshooting.
 
 Some failed or interrupted actions also offer **Retry**. Retry starts a new attempt using the app's current state and rules; it does not simply repeat the old request.
 

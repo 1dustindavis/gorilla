@@ -808,7 +808,7 @@ public sealed partial class HomeViewModel : INotifyPropertyChanged
     {
         lock (_projectionStateLock)
         {
-            var query = SearchQuery;
+            var query = SearchQuery.Trim();
             var desired = _catalogItems.Values
                 .Where(item => MatchesSearch(item, query))
                 .OrderBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase)

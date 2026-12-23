@@ -184,7 +184,7 @@ public class HomeViewModelOperationResultTests
         Outcome.AlreadySatisfied => "already_satisfied",
         Outcome.Failed => "execution_failed",
         Outcome.Unverified => "verification_unavailable",
-        Outcome.Interrupted => "interrupted",
+        Outcome.Interrupted => "execution_interrupted",
         _ => "unknown",
     };
 

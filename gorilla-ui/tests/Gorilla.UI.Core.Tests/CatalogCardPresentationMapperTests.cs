@@ -20,6 +20,33 @@ public sealed class CatalogCardPresentationMapperTests
         Assert.Null(presentation.SecondaryAction);
     }
 
+    [Theory]
+    [InlineData(ObservedState.Absent)]
+    [InlineData(ObservedState.Installed)]
+    [InlineData(ObservedState.Unknown)]
+    public void SelectedItem_OnlyConfirmedAbsenceAddsRemoveHelp(ObservedState state)
+    {
+        var item = Item(state, installAllowed: true, removeAllowed: true);
+        item.Policy = new Policy(true, false, false, false, Selection.Install);
+
+        var action = item.CardPresentation.SecondaryAction;
+        Assert.Equal("Remove", action?.Label);
+        Assert.Equal(CatalogCardActionKind.Remove, action?.Kind);
+        Assert.Equal(action, item.DetailsPresentation.SecondaryAction);
+        if (state == ObservedState.Absent)
+        {
+            Assert.Equal("Clear this install request and uninstall the app if it is now installed.", action?.HelpText);
+        }
+        else
+        {
+            Assert.Null(action?.HelpText);
+        }
+
+        item.RemoveDecision = new ActionDecision(false, "required_dependency");
+        Assert.Null(item.CardPresentation.SecondaryAction);
+        Assert.Null(item.DetailsPresentation.SecondaryAction);
+    }
+
     [Fact]
     public void Installed_WithRemoveOnly_PresentsOnePrimaryRemoveAction()
     {
@@ -157,6 +184,31 @@ public sealed class CatalogCardPresentationMapperTests
     }
 
     [Theory]
+    [InlineData(CatalogAction.Install, "Installation failed")]
+    [InlineData(CatalogAction.Remove, "Removal failed")]
+    public void Failure_ShortensVisibleTextButKeepsFeedbackForAnnouncements(CatalogAction action, string summary)
+    {
+        var item = Item(ObservedState.Absent, installAllowed: true, removeAllowed: true);
+        item.LatestOperation = TerminalOperation(Outcome.Failed, "Installer returned exit status 7") with { Action = action };
+
+        Assert.Equal(summary, item.CardPresentation.TerminalFeedbackSummary);
+        Assert.Equal("Failed: Installer returned exit status 7", item.CardPresentation.TerminalFeedbackText);
+    }
+
+    [Fact]
+    public void Failure_UnknownResultCodeFallsBackToRemovalSummary()
+    {
+        var item = Item(ObservedState.Installed, installAllowed: false, removeAllowed: true);
+        item.LatestOperation = TerminalOperation(Outcome.Failed, "Diagnostic") with
+        {
+            Action = CatalogAction.Remove,
+            Result = new Result(Outcome.Failed, "future_result"),
+        };
+
+        Assert.Equal("Removal failed", item.CardPresentation.TerminalFeedbackText);
+    }
+
+    [Theory]
     [InlineData(Outcome.Succeeded)]
     [InlineData(Outcome.AlreadySatisfied)]
     public void SuccessfulTerminalOutcome_DoesNotAddCardFeedback(Outcome outcome)
@@ -208,7 +260,13 @@ public sealed class CatalogCardPresentationMapperTests
         Action: CatalogAction.Install,
         State: OperationState.Completed,
         ProgressPercent: null,
-        Result: new Result(outcome, "terminal", Message: message),
+        Result: new Result(outcome, outcome switch
+        {
+            Outcome.Failed => "execution_failed",
+            Outcome.Unverified => "verification_unavailable",
+            Outcome.Interrupted => "execution_interrupted",
+            _ => "completed",
+        }, Message: message),
         Message: message,
         TimestampUtc: DateTimeOffset.Parse("2026-09-11T15:00:00Z")
     );

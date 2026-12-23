@@ -7,9 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	"github.com/1dustindavis/gorilla/pkg/config"
 )
+
+var summaryMode atomic.Bool
 
 var (
 	// Define these config variables at the package scope
@@ -43,6 +46,7 @@ func NewLog(cfg config.Configuration) error {
 	defer logMu.Unlock()
 
 	// Store the verbosity for later use
+	summaryMode.Store(cfg.RunSummary)
 	debug = cfg.Debug
 	verbose = cfg.Verbose
 	checkonly = cfg.CheckOnly
@@ -100,11 +104,19 @@ func closeLogLocked() {
 	logPath = ""
 }
 
+// Reserve stdout for the machine-readable summary when explicitly requested.
+func consoleOutput() *os.File {
+	if summaryMode.Load() {
+		return os.Stderr
+	}
+	return os.Stdout
+}
+
 // Debug logs a string as DEBUG
 // We write to disk if debug is true
 func Debug(logStrings ...interface{}) {
 	if debug {
-		fmt.Println(logStrings...)
+		fmt.Fprintln(consoleOutput(), logStrings...)
 		if checkonly {
 			return
 		}
@@ -117,10 +129,10 @@ func Debug(logStrings ...interface{}) {
 }
 
 // Info logs a string as INFO
-// We only print to stdout if verbose is true
+// We only print to the console if verbose is true
 func Info(logStrings ...interface{}) {
 	if verbose {
-		fmt.Println(logStrings...)
+		fmt.Fprintln(consoleOutput(), logStrings...)
 	}
 	if checkonly {
 		return
@@ -133,9 +145,9 @@ func Info(logStrings ...interface{}) {
 }
 
 // Warn logs a string as WARN
-// We print to stdout and write to disk
+// We print to the console and write to disk
 func Warn(logStrings ...interface{}) {
-	fmt.Println(logStrings...)
+	fmt.Fprintln(consoleOutput(), logStrings...)
 	if checkonly {
 		return
 	}

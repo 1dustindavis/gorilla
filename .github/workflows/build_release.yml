@@ -541,6 +541,8 @@ jobs:
         } >> "$GITHUB_OUTPUT"
 
     - name: Validate exact release artifacts before publication
+      # Backstop for hangs outside the test host, including package and service operations.
+      timeout-minutes: 20
       shell: pwsh
       run: |
         make ui-windows-test-build verify-release-artifacts `
@@ -594,6 +596,7 @@ jobs:
     - *setup-go
     - *setup-dotnet
     - name: Validate source through Windows UI tests
+      timeout-minutes: 30
       run: make verify-e2e
     - *stage-diagnostics
     - *upload-diagnostics

@@ -21,21 +21,21 @@ public sealed class CatalogCardPresentationMapperTests
     }
 
     [Theory]
-    [InlineData(ObservedState.Absent, "Remove selection")]
-    [InlineData(ObservedState.Installed, "Remove")]
-    [InlineData(ObservedState.Unknown, "Remove")]
-    public void SelectedItem_OnlyConfirmedAbsenceChangesTheRemoveLabel(ObservedState state, string label)
+    [InlineData(ObservedState.Absent)]
+    [InlineData(ObservedState.Installed)]
+    [InlineData(ObservedState.Unknown)]
+    public void SelectedItem_OnlyConfirmedAbsenceAddsRemoveHelp(ObservedState state)
     {
         var item = Item(state, installAllowed: true, removeAllowed: true);
         item.Policy = new Policy(true, false, false, false, Selection.Install);
 
         var action = item.CardPresentation.SecondaryAction;
-        Assert.Equal(label, action?.Label);
+        Assert.Equal("Remove", action?.Label);
         Assert.Equal(CatalogCardActionKind.Remove, action?.Kind);
         Assert.Equal(action, item.DetailsPresentation.SecondaryAction);
         if (state == ObservedState.Absent)
         {
-            Assert.Contains("uninstall", action?.HelpText);
+            Assert.Equal("Clear this install request and uninstall the app if it is now installed.", action?.HelpText);
         }
         else
         {

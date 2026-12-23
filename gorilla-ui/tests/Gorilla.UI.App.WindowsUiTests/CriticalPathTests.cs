@@ -205,7 +205,11 @@ public sealed class CriticalPathTests
             Assert.InRange(home.PrimaryActionTop(FailureFixtureItemName), actionTopBefore - 1.0, actionTopBefore + 1.0);
             home.WaitForItemStatus(FailureFixtureItemName, "NotInstalled", TimeSpan.FromSeconds(30));
             home.EnsureItemVisible(FailureFixtureItemName);
-            session.WaitUntil(() => home.SecondaryActionButton(FailureFixtureItemName).Name == "Remove selection");
+            session.WaitUntil(() =>
+            {
+                var remove = home.SecondaryActionButton(FailureFixtureItemName);
+                return remove.Name == "Remove" && remove.HelpText.Contains("uninstall", StringComparison.Ordinal);
+            });
             session.CaptureCheckpoint("failure-after-install", includeAutomationTree: true);
         });
     }

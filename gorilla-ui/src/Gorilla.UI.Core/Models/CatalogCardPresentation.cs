@@ -70,9 +70,9 @@ public static class CatalogCardPresentationMapper
         var remove = item.RemoveAllowed
             ? new CatalogCardActionPresentation(
                 CatalogCardActionKind.Remove,
-                withdrawing ? "Remove selection" : "Remove",
+                "Remove",
                 item.CanRemove,
-                withdrawing ? "Stop managing this app and uninstall it if it is now installed." : null
+                withdrawing ? "Clear this install request and uninstall the app if it is now installed." : null
             )
             : null;
 

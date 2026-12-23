@@ -15,8 +15,7 @@ Depending on the app's current state, you may see actions such as:
 - **Install** — install the app and have Gorilla keep it installed.
 - **Update** — install an available update.
 - **Enable Updates** — start managing an app that is already installed so Gorilla keeps it installed and updated.
-- **Remove** — stop managing the app and uninstall it once.
-- **Remove selection** — clear a previous install request when the app appears absent, for example after a failed install. This uses the same action as **Remove**. If the app has been installed since the last refresh, Gorilla can uninstall it.
+- **Remove** — stop managing the app and uninstall it once. If the app appears absent after a failed install, **Remove** clears the install request. If the app has been installed since the last refresh, Gorilla can uninstall it.
 
 Not every action is always available. Gorilla checks the computer's current state and Gorilla's catalog before allowing a change. The app details page shows the available action buttons without a separate action availability section.
 

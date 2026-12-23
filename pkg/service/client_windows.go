@@ -3,6 +3,7 @@
 package service
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -143,18 +144,18 @@ func makeRequestEnvelope(cmd Command) (serviceEnvelope[any], error) {
 		envelope.Payload = struct{}{}
 	case actionListOptionalInstalls:
 		envelope.Payload = listOptionalInstallsRequest{}
-	case actionInstallItem:
+	case actionInstallItem, actionRemoveItem:
+		// Independent CLI processes can read the same Windows clock tick.
+		// An acknowledgement retry must keep the caller's original ID.
 		mutationID := strings.TrimSpace(cmd.MutationID)
 		if mutationID == "" {
-			mutationID = newRequestID()
+			mutationID = rand.Text()
 		}
-		envelope.Payload = installItemRequest{ItemName: cmd.Items[0], MutationID: mutationID}
-	case actionRemoveItem:
-		mutationID := strings.TrimSpace(cmd.MutationID)
-		if mutationID == "" {
-			mutationID = newRequestID()
+		if cmd.Action == actionInstallItem {
+			envelope.Payload = installItemRequest{ItemName: cmd.Items[0], MutationID: mutationID}
+		} else {
+			envelope.Payload = removeItemRequest{ItemName: cmd.Items[0], MutationID: mutationID}
 		}
-		envelope.Payload = removeItemRequest{ItemName: cmd.Items[0], MutationID: mutationID}
 	case actionStreamOperationStatus:
 		envelope.OperationID = cmd.Items[0]
 		envelope.Payload = streamOperationStatusRequest{}

@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$GorillaMsixPath,
     [string]$GorillaReleaseExePath = "",
-    [string]$WorkRoot = "$env:RUNNER_TEMP\gorilla-installed-product"
+    [string]$WorkRoot = "$env:RUNNER_TEMP\gorilla-installed-product",
+    [string]$PreviousGorillaMsixPath = ""
 )
 
 Set-StrictMode -Version Latest
@@ -19,6 +20,35 @@ $root = [System.IO.Path]::GetFullPath($WorkRoot)
 $msixPath = [System.IO.Path]::GetFullPath($GorillaMsixPath)
 if (-not (Test-Path -LiteralPath $msixPath)) {
     throw "Produced Gorilla MSIX not found: $msixPath"
+}
+
+function Get-MsixIdentity {
+    param([string]$Path)
+
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $stream = $archive.GetEntry("AppxManifest.xml").Open()
+        try {
+            $manifest = [xml]::new()
+            $manifest.Load($stream)
+            return $manifest.Package.Identity
+        } finally {
+            $stream.Dispose()
+        }
+    } finally {
+        $archive.Dispose()
+    }
+}
+
+$upgrade = -not [string]::IsNullOrWhiteSpace($PreviousGorillaMsixPath)
+if ($upgrade) {
+    $previousPath = [System.IO.Path]::GetFullPath($PreviousGorillaMsixPath)
+    $previous = Get-MsixIdentity -Path $previousPath
+    $candidate = Get-MsixIdentity -Path $msixPath
+    if ($previous.Name -ne $packageIdentityName -or $candidate.Name -ne $packageIdentityName -or
+        $previous.Publisher -ne $candidate.Publisher -or [version]$previous.Version -ge [version]$candidate.Version) {
+        throw "Upgrade validation needs two Gorilla packages with the same publisher and increasing versions"
+    }
 }
 
 $fixtureRoot = Join-Path $root "fixture"
@@ -251,8 +281,8 @@ function Invoke-TestPhase {
 $serverProc = $null
 $primaryError = $null
 $cleanupError = $null
+Assert-CleanMachine
 try {
-    Assert-CleanMachine
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Path $root, $evidenceRoot -Force | Out-Null
 
@@ -431,6 +461,38 @@ debug: true
 "@ | Set-Content -LiteralPath $configPath -NoNewline
     $configCreatedByHarness = $true
 
+    if ($upgrade) {
+        Write-Host "[INFO] Testing upgrade from $($previous.Version) to $($candidate.Version)"
+        Add-AppxPackage -Path $previousPath -ErrorAction Stop
+        $installedByHarness = $true
+        $oldPackage = Get-AppxPackage -Name $packageIdentityName -ErrorAction Stop
+        if ([version]$oldPackage.Version -ne [version]$previous.Version) {
+            throw "The requested previous version was not installed"
+        }
+        if ((Get-Service -Name $serviceName).Status -ne "Running") {
+            Start-Service -Name $serviceName
+        }
+        Wait-ServiceState -Expected "Running"
+        $oldAlias = Wait-ExecutionAlias
+        & $oldAlias -config $configPath -servicecmd InstallItem:Ps1V1 | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            throw "Previous service did not accept Ps1V1"
+        }
+        # v2.31.0 lacks GetExecutionStatus. The CLI list runs behind the install
+        # under the service execution lock. Verify the actual fixture as well.
+        & $oldAlias -config $configPath -servicecmd ListOptionalInstalls | Out-Host
+        if ($LASTEXITCODE -ne 0 -or (Get-Content -LiteralPath $markerPath -Raw) -ne "1.0.0") {
+            throw "Previous service did not install Ps1V1"
+        }
+        $selectionPath = Join-Path $appDataPath "service-manifest.yaml"
+        $selectionHash = (Get-FileHash -LiteralPath $selectionPath).Hash
+        $configHash = (Get-FileHash -LiteralPath $configPath).Hash
+        Copy-InstalledProductEvidence -PhaseDirectory (Join-Path $evidenceRoot "before")
+        Stop-ServiceBounded
+        # Only a retained selection can restore this optional marker on startup.
+        Remove-Item -LiteralPath $markerPath
+    }
+
     Write-Host "[INFO] Installing produced Gorilla MSIX: $msixPath"
     Add-AppxPackage -Path $msixPath -ErrorAction Stop
     $installedByHarness = $true
@@ -477,22 +539,41 @@ debug: true
 
     $aliasPath = Wait-ExecutionAlias
     Write-Host "[INFO] Using installed Gorilla execution alias: $aliasPath"
+    if ($upgrade) {
+        # Wait for startup to reach the fixture before the serialized list call.
+        $deadline = (Get-Date).AddSeconds(30)
+        while (-not (Test-Path -LiteralPath $markerPath) -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 250
+        }
+    }
     & $aliasPath -config $configPath -servicecmd ListOptionalInstalls | Out-Host
     if ($LASTEXITCODE -ne 0) {
         throw "Packaged gorilla.exe execution alias could not communicate with the installed Gorilla service over the real named pipe"
     }
 
-    $appUserModelId = "$($installedPackage.PackageFamilyName)!App"
-    $uiCachePath = Join-Path $env:LOCALAPPDATA "Packages\$($installedPackage.PackageFamilyName)\LocalCache\Local\Gorilla\ui\optional-installs-cache.json"
-    $env:GORILLA_UI_E2E_MARKER_PATH = $markerPath
-    $env:GORILLA_UI_E2E_CACHE_PATH = $uiCachePath
-    $env:GORILLA_UI_E2E_FIXTURE_ROOT = $repoFixtureRoot
-    $env:GORILLA_UI_E2E_SLOW_MARKER_PATH = $slowMarkerPath
+    if ($upgrade) {
+        if ([version]$installedPackage.Version -ne [version]$candidate.Version -or
+            (Get-FileHash -LiteralPath $configPath).Hash -ne $configHash -or
+            (Get-FileHash -LiteralPath $selectionPath).Hash -ne $selectionHash -or
+            (Get-Content -LiteralPath $markerPath -Raw) -ne "1.0.0") {
+            throw "Gorilla upgrade did not preserve the configuration and converge the existing Ps1V1 selection"
+        }
+        Copy-InstalledProductEvidence -PhaseDirectory (Join-Path $evidenceRoot "after")
+        Stop-ServiceBounded
+        Write-Host "[PASS] Upgraded Gorilla restored the selected optional app"
+    } else {
+        $appUserModelId = "$($installedPackage.PackageFamilyName)!App"
+        $uiCachePath = Join-Path $env:LOCALAPPDATA "Packages\$($installedPackage.PackageFamilyName)\LocalCache\Local\Gorilla\ui\optional-installs-cache.json"
+        $env:GORILLA_UI_E2E_MARKER_PATH = $markerPath
+        $env:GORILLA_UI_E2E_CACHE_PATH = $uiCachePath
+        $env:GORILLA_UI_E2E_FIXTURE_ROOT = $repoFixtureRoot
+        $env:GORILLA_UI_E2E_SLOW_MARKER_PATH = $slowMarkerPath
 
-    Invoke-TestPhase -Phase "healthy" -AppUserModelId $appUserModelId
+        Invoke-TestPhase -Phase "healthy" -AppUserModelId $appUserModelId
 
-    Stop-ServiceBounded
-    Invoke-TestPhase -Phase "service-unavailable" -AppUserModelId $appUserModelId
+        Stop-ServiceBounded
+        Invoke-TestPhase -Phase "service-unavailable" -AppUserModelId $appUserModelId
+    }
 } catch {
     $primaryError = $_
     try {

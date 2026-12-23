@@ -2,12 +2,53 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/1dustindavis/gorilla/pkg/admin"
 	"github.com/1dustindavis/gorilla/pkg/config"
 )
+
+func TestAdminValidateBlockingApps(t *testing.T) {
+	repo := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(repo, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stdout bytes.Buffer
+	args := []string{"validate", "--repo", repo}
+	write("manifests/main.yaml", "name: main\n")
+	if err := runAdmin(args, &stdout); err != nil || stdout.String() != "Manifest validation passed\n" {
+		t.Fatalf("manifest-only validation: %q, %v", stdout.String(), err)
+	}
+
+	write("manifests/main.yaml", "managed_installs: [App]\n")
+	write("packages-info/apps/app.yaml", "item_name: App\ncatalog: base\nversion: 2\nblocking_apps: [app.exe, helper.exe]\n")
+	write("packages-info/old.yml", "item_name: App\ncatalog: base\nversion: 1\nblocking_apps: []\n")
+	stdout.Reset()
+	if err := runAdmin(args, &stdout); err != nil {
+		t.Fatal(err)
+	}
+	if got := stdout.String(); strings.Count(got, "Warning:") != 1 ||
+		!strings.Contains(got, "packages-info/apps/app.yaml: Gorilla ignores blocking_apps") ||
+		!strings.Contains(got, "Manifest validation passed") {
+		t.Fatalf("unexpected validation output: %q", got)
+	}
+
+	write("manifests/main.yaml", "managed_installs: [Missing]\n")
+	stdout.Reset()
+	if err := runAdmin(args, &stdout); err == nil || !strings.Contains(err.Error(), "missing package-info") {
+		t.Fatalf("expected missing assignment error, got %v", err)
+	}
+}
 
 func TestAdminBuildDispatchBypassesClientConfigAndElevation(t *testing.T) {
 	originalConfigGet := configGetFunc

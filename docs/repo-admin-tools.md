@@ -6,6 +6,8 @@ Use `gorilla admin` commands to manage a Gorilla repository. These commands do n
 
 Run `gorilla admin validate --repo PATH` from any supported administration platform. The default path is the current directory. Validation compiles every conditional expression and checks included manifest paths and assignment names against repository package info. It stops at the first error. Dynamic custom values need endpoint testing with CheckOnly. Cleanup considers all branches regardless of the administrator's machine.
 
+When checking assignment names, validation warns about each package-info file with a nonempty `blocking_apps` list. Gorilla ignores this field and can install software while those apps are running. Remove the field and handle any required process checks in your installer. The warning alone does not fail validation.
+
 ## Build catalogs
 
 From the repository root:

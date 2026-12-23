@@ -41,7 +41,7 @@ func runAdmin(args []string, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := admin.Validate(path); err != nil {
+		if err := admin.ValidateWithWarnings(path, stdout); err != nil {
 			return err
 		}
 		fmt.Fprintln(stdout, "Manifest validation passed")

@@ -425,8 +425,13 @@ function Save-VersionLayout {
         if ($View -eq "catalog") {
             $item = Wait-ForElementById $Root "SevenZip"
             $card = (Wait-ForElementById $item "CatalogCard").Current.BoundingRectangle
+            $name = (Wait-ForElementById $item "CatalogDisplayName").Current.BoundingRectangle
             $version = (Wait-ForElementById $item "CatalogVersion").Current.BoundingRectangle
             $action = (Wait-ForElementById $item "PrimaryActionButton").Current.BoundingRectangle
+            # Use the single-line version as a scale-independent reference for the wrapped title.
+            if (-not $item.Current.HasKeyboardFocus -or $name.Height -lt 1.5 * $version.Height) {
+                throw "Expected a focused, two-line card at $TextSize%: name=$name version=$version focus=$($item.Current.HasKeyboardFocus)"
+            }
             # At 96 DPI, verify the app received the requested text size before accepting screenshots.
             if ($card.Height -lt 176 * $TextSize / 100 - 1 -or $version.IsEmpty -or
                 $version.Bottom -gt $action.Top -or $action.Bottom -gt $card.Bottom) {
@@ -487,7 +492,7 @@ $failureHash = (Get-FileHash -LiteralPath $failurePath -Algorithm SHA256).Hash.T
 
 if ($TextSize) {
     # The existing update fixture has both installed and available versions.
-    (Get-Content -LiteralPath $catalogPath -Raw).Replace("display_name: 7-Zip", "display_name: 7-Zip Desktop Archive Utility") |
+    (Get-Content -LiteralPath $catalogPath -Raw).Replace("display_name: 7-Zip", "display_name: 7-Zip Desktop File Archive Manager Pro") |
         Set-Content -LiteralPath $catalogPath -NoNewline
 }
 
@@ -580,7 +585,9 @@ debug: true
 
     Set-SearchText -Root $root -Text ""
     if ($TextSize) {
-        (Wait-ForElementById $root "SevenZip").SetFocus()
+        # Tab into the first card so WinUI displays the keyboard focus indicator.
+        (Wait-ForElementById $root "CatalogSearchBox").SetFocus()
+        [System.Windows.Forms.SendKeys]::SendWait("{TAB}")
         Save-VersionLayout -Root $root -View "catalog"
         $details = Open-DetailsWithRetry -Root $root -ItemName "SevenZip"
         [void](Wait-ForElementById $details "DetailsInstalledVersion")

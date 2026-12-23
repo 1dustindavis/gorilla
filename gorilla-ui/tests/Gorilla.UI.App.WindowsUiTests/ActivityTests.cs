@@ -179,6 +179,15 @@ public sealed class ActivityTests
             Assert.Contains("Installation error: exit status 7", technical, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(1, activity.CountEntries(operationId));
             session.CaptureCheckpoint("activity-retained-failure", includeAutomationTree: true);
+
+            activity.OpenDetails(operationId);
+            var details = new AppDetailsPageDriver(session);
+            Assert.Contains(
+                $"Operation ID: {operationId}",
+                details.ClickAndReadTechnicalDetails(operationId),
+                StringComparison.OrdinalIgnoreCase
+            );
+            session.CaptureCheckpoint("details-pointer-expanded", includeAutomationTree: true);
         });
     }
 

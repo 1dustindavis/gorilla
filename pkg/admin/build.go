@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -130,16 +131,24 @@ func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string]
 		return fmt.Errorf("create temporary catalogs directory: %w", err)
 	}
 	defer func() {
-		if tempPath == "" {
-			return
-		}
 		if cleanupErr := adminRemoveAll(tempPath); cleanupErr != nil {
-			err = errors.Join(err, fmt.Errorf("remove staged catalog directory at %s: %w", tempPath, cleanupErr))
+			cleanupErr = fmt.Errorf("remove staged catalog directory at %s: %w", tempPath, cleanupErr)
+			if err == nil {
+				err = &catalogBuildError{err: cleanupErr, committed: true}
+				return
+			}
+			err = errors.Join(err, cleanupErr)
 		}
 	}()
 
+	// Keep staging private. The published directory gets normal permissions
+	// subject to the caller's umask on the first build.
+	stagedCatalogs := filepath.Join(tempPath, "catalogs")
+	if err := os.Mkdir(stagedCatalogs, 0755); err != nil {
+		return fmt.Errorf("create staged catalogs directory: %w", err)
+	}
 	for _, catalogName := range catalogNames {
-		catalogPath, err := catalogOutputPath(tempPath, catalogName)
+		catalogPath, err := catalogOutputPath(stagedCatalogs, catalogName)
 		if err != nil {
 			return err
 		}
@@ -150,7 +159,12 @@ func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string]
 
 	backupPath := tempPath + "-previous"
 	hadExisting := false
-	if _, err := os.Stat(catalogsPath); err == nil {
+	if info, err := os.Stat(catalogsPath); err == nil {
+		if runtime.GOOS != "windows" && info.IsDir() {
+			if err := os.Chmod(stagedCatalogs, info.Mode().Perm()); err != nil {
+				return fmt.Errorf("preserve catalogs directory permissions: %w", err)
+			}
+		}
 		hadExisting = true
 		if err := adminRename(catalogsPath, backupPath); err != nil {
 			return fmt.Errorf("preserve existing catalogs directory: %w", err)
@@ -159,7 +173,7 @@ func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string]
 		return fmt.Errorf("inspect existing catalogs directory: %w", err)
 	}
 
-	if err := adminRename(tempPath, catalogsPath); err != nil {
+	if err := adminRename(stagedCatalogs, catalogsPath); err != nil {
 		if hadExisting {
 			if restoreErr := adminRename(backupPath, catalogsPath); restoreErr != nil {
 				return fmt.Errorf("activate generated catalogs: %w; restore previous catalogs from %s: %v", err, backupPath, restoreErr)
@@ -167,7 +181,6 @@ func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string]
 		}
 		return fmt.Errorf("activate generated catalogs: %w", err)
 	}
-	tempPath = ""
 
 	if hadExisting {
 		if err := adminRemoveAll(backupPath); err != nil {

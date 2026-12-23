@@ -9,6 +9,11 @@ import (
 )
 
 func TestBuildCatalogsReportsPostCommitFinalizationFailure(t *testing.T) {
+	t.Run("backup", func(t *testing.T) { testCatalogCleanupFailure(t, true) })
+	t.Run("staging", func(t *testing.T) { testCatalogCleanupFailure(t, false) })
+}
+
+func testCatalogCleanupFailure(t *testing.T, failBackup bool) {
 	repo := t.TempDir()
 	writePackageInfo(t, repo, "app.yaml", "item_name: App\ncatalog: base\nversion: 2.0\n")
 	catalogs := filepath.Join(repo, "catalogs")
@@ -22,8 +27,8 @@ func TestBuildCatalogsReportsPostCommitFinalizationFailure(t *testing.T) {
 	originalRemoveAll := adminRemoveAll
 	t.Cleanup(func() { adminRemoveAll = originalRemoveAll })
 	adminRemoveAll = func(path string) error {
-		if strings.HasSuffix(path, "-previous") {
-			return errors.New("simulated backup cleanup failure")
+		if strings.HasSuffix(path, "-previous") == failBackup {
+			return errors.New("simulated directory cleanup failure")
 		}
 		return originalRemoveAll(path)
 	}

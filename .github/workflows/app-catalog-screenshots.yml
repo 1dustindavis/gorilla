@@ -134,7 +134,7 @@ jobs:
         run: |
           # Change only the hosted runner's user setting. Display DPI remains at 96.
           $key = 'HKCU:\Software\Microsoft\Accessibility'
-          $original = Get-ItemPropertyValue $key -Name TextScaleFactor -ErrorAction SilentlyContinue
+          $original = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Accessibility', 'TextScaleFactor', $null)
           try {
             if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
             foreach ($size in 100, 175, 200) {

@@ -1,0 +1,158 @@
+name: Isolated Windows release validation probe
+on:
+  push:
+    branches: [agent/bound-release-ui-tests]
+    paths: [.github/workflows/temporary-release-probe.yml]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 9
+    steps:
+      - name: Set Git config
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Configure Go cache paths
+        shell: pwsh
+        run: |
+          "GOMODCACHE=$env:RUNNER_TEMP\go\pkg\mod" >> $env:GITHUB_ENV
+          "GOCACHE=$env:RUNNER_TEMP\go-build" >> $env:GITHUB_ENV
+
+      - name: Setup go
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Configure NuGet package path
+        shell: pwsh
+        run: |
+          "NUGET_PACKAGES=$env:RUNNER_TEMP\nuget-packages" >> $env:GITHUB_ENV
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Get previously signed packages
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          foreach ($version in "2.31.0", "2.31.17") {
+            $file = "gorilla-$version.msix"
+            gh release download "v$version" -p $file
+            if ($LASTEXITCODE -ne 0) { throw "Download failed" }
+            if ((Get-AuthenticodeSignature -FilePath $file).Status -ne "Valid") { throw "Signature failed" }
+          }
+      - name: Replay upgrade only
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          ./integration/windows/run-installed-product-integration.ps1 -PreviousGorillaMsixPath gorilla-2.31.0.msix -GorillaMsixPath gorilla-2.31.17.msix
+  installed:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - name: Set Git config
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Configure Go cache paths
+        shell: pwsh
+        run: |
+          "GOMODCACHE=$env:RUNNER_TEMP\go\pkg\mod" >> $env:GITHUB_ENV
+          "GOCACHE=$env:RUNNER_TEMP\go-build" >> $env:GITHUB_ENV
+
+      - name: Setup go
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Configure NuGet package path
+        shell: pwsh
+        run: |
+          "NUGET_PACKAGES=$env:RUNNER_TEMP\nuget-packages" >> $env:GITHUB_ENV
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build test-signed installed product
+        shell: pwsh
+        run: |
+          make build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $certificatePath = "$env:RUNNER_TEMP\gorilla-installed-product.cer"
+          $thumbprint = (& integration/windows/initialize-msix-test-certificate.ps1 `
+            -CertificatePath $certificatePath `
+            -Create | Select-Object -Last 1).Trim()
+          if ([string]::IsNullOrWhiteSpace($thumbprint)) {
+            throw "Unable to create MSIX test certificate"
+          }
+
+          $manifestPath = "gorilla-ui/src/Gorilla.UI.App/Package.appxmanifest"
+          [xml]$manifest = Get-Content -LiteralPath $manifestPath -Raw
+          $manifest.Package.Identity.Publisher = "CN=GorillaIT"
+          $settings = New-Object System.Xml.XmlWriterSettings
+          $settings.Indent = $true
+          $settings.Encoding = New-Object System.Text.UTF8Encoding($false)
+          $writer = [System.Xml.XmlWriter]::Create((Resolve-Path $manifestPath), $settings)
+          try {
+            $manifest.Save($writer)
+          } finally {
+            $writer.Dispose()
+          }
+
+          dotnet restore gorilla-ui/src/Gorilla.UI.App/Gorilla.UI.App.csproj
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build gorilla-ui/src/Gorilla.UI.App/Gorilla.UI.App.csproj `
+            --no-restore `
+            -c Release `
+            -p:Platform=x64 `
+            -p:GenerateAppxPackageOnBuild=true `
+            -p:PublishReadyToRun=false `
+            -p:PublishTrimmed=false `
+            -p:AppxPackageSigningEnabled=true `
+            -p:PackageCertificateThumbprint=$thumbprint
+          if ($LASTEXITCODE -ne 0) {
+            throw "Test-signed Gorilla MSIX build failed"
+          }
+
+          $msix = Get-ChildItem -Path gorilla-ui/src/Gorilla.UI.App/AppPackages -Recurse -Filter *.msix |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+          if ($null -eq $msix) {
+            throw "No test-signed Gorilla MSIX was produced"
+          }
+
+          $immutableExePath = "$env:RUNNER_TEMP\gorilla-installed-product.exe"
+          Copy-Item -LiteralPath "$env:GITHUB_WORKSPACE\build\gorilla.exe" -Destination $immutableExePath -Force
+          "GORILLA_EXE_PATH=$immutableExePath" >> $env:GITHUB_ENV
+          "GORILLA_MSIX_PATH=$($msix.FullName)" >> $env:GITHUB_ENV
+
+      - name: Replay fresh installation on a disposable runner
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          make ui-windows-test-build installed-product-integration `
+            GORILLA_RELEASE_EXE="$env:GORILLA_EXE_PATH" `
+            GORILLA_RELEASE_MSIX="$env:GORILLA_MSIX_PATH" `
+            INSTALLED_PRODUCT_WORK_ROOT="$env:RUNNER_TEMP\gorilla-installed-product"
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: packaged-ui-probe
+          path: ${{ runner.temp }}/gorilla-installed-product/installed-product-evidence
+          retention-days: 2

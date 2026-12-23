@@ -29,6 +29,7 @@ HTTP and HTTPS downloads time out after 60 seconds without receiving data. There
 - `url_packages`: Optional alternate base URL for package downloads. Defaults to `url`.
 - `local_manifests`: Optional list of local manifest paths processed after remote manifests.
 - `app_data_path`: Working directory for cache, logs, reports, and the service manifest. Defaults to `%ProgramData%\gorilla`.
+  If Gorilla cannot open `gorilla.log`, it warns on stderr, continues the run and retries file logging on the next run. The working directory must still be usable.
   Package downloads enter the cache only after their hash matches. A failed download leaves the previous cached file alone.
   Gorilla writes the latest [run report](#run-report) to `GorillaReport.json` in this directory.
 - `service_interval`: Interval between service runs in Go duration format, such as `30m`, `1h`, or `2h`. Defaults to `1h`.

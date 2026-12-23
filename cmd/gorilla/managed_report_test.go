@@ -1,12 +1,15 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -177,5 +180,75 @@ func TestManagedReportRepositoryInputs(t *testing.T) {
 	})
 	if got := decode([]byte(preview)); got.FailedManifest != "b" || !got.CheckOnly || string(read()) != before {
 		t.Fatalf("failed preview: %+v", got)
+	}
+}
+
+func TestManagedWorkContinuesWithoutLogFile(t *testing.T) {
+	for _, mode := range []string{"full", "targeted"} {
+		t.Run(mode, func(t *testing.T) {
+			withManagedExecutionHooks(t)
+			cfg := config.Configuration{Manifest: "baseline", AppDataPath: t.TempDir(), CachePath: t.TempDir()}
+			t.Cleanup(gorillalog.Close)
+			t.Cleanup(func() { download.SetConfig(config.Configuration{}) })
+
+			// A real cached installer appends once per invocation, so a duplicate is visible.
+			marker := filepath.Join(cfg.AppDataPath, "marker")
+			t.Setenv("GORILLA_TEST_MARKER", marker)
+			kind, script := "exe", "#!/bin/sh\nprintf x >> \"$GORILLA_TEST_MARKER\"\n"
+			if runtime.GOOS == "windows" {
+				kind, script = "ps1", `[IO.File]::AppendAllText($env:GORILLA_TEST_MARKER, 'x')`
+			}
+			pkg := catalog.InstallerItem{Type: kind, Location: "demo." + kind, Hash: fmt.Sprintf("%x", sha256.Sum256([]byte(script)))}
+			if err := os.WriteFile(filepath.Join(cfg.CachePath, pkg.Location), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
+				if mode == "targeted" {
+					return []manifest.Item{{OptionalInstalls: []string{"Demo"}}}, nil, nil
+				}
+				return []manifest.Item{{Installs: []string{"Demo"}}}, nil, nil
+			}
+			catalogGetFunc = func(config.Configuration) (map[int]map[string]catalog.Item, error) {
+				return map[int]map[string]catalog.Item{1: {"Demo": {
+					DisplayName: "Demo", Installer: pkg, Check: catalog.InstallCheck{File: []catalog.FileCheck{{Path: marker}}},
+				}}}, nil
+			}
+
+			logPath := filepath.Join(cfg.AppDataPath, "gorilla.log")
+			if err := os.Mkdir(logPath, 0700); err != nil {
+				t.Fatal(err)
+			}
+			run := func(want installer.Outcome) {
+				t.Helper()
+				var err error
+				if mode == "targeted" {
+					_, err = managedItemRun(cfg, "Demo", "InstallItem")
+				} else {
+					_, err = managedRun(cfg)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, err := os.ReadFile(marker); err != nil || string(got) != "x" {
+					t.Fatalf("expected exactly one install, got %q, err=%v", got, err)
+				}
+				raw, err := os.ReadFile(filepath.Join(cfg.AppDataPath, "GorillaReport.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got report.Report
+				if err := json.Unmarshal(raw, &got); err != nil || len(got.Results) != 1 || got.Results[0].ItemName != "Demo" || got.Results[0].Outcome != want {
+					t.Fatalf("expected fresh %s report, got %s, err=%v", want, raw, err)
+				}
+			}
+			run(installer.OutcomeSucceeded)
+			if err := os.Remove(logPath); err != nil {
+				t.Fatal(err)
+			}
+			run(installer.OutcomeAlreadyCurrent)
+			if data, err := os.ReadFile(logPath); err != nil || !strings.Contains(string(data), "Retrieving manifest: baseline") {
+				t.Fatalf("expected file logging to resume, got %q, err=%v", data, err)
+			}
+		})
 	}
 }

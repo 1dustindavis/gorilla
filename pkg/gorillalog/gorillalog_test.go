@@ -263,3 +263,40 @@ func ExampleError() {
 	Error(logString)
 	// Output:
 }
+
+func TestNewLogWarnsAndDisconnectsPreviousFile(t *testing.T) {
+	first := config.Configuration{AppDataPath: t.TempDir()}
+	second := config.Configuration{AppDataPath: t.TempDir()}
+	t.Cleanup(Close)
+	if err := NewLog(first); err != nil {
+		t.Fatal(err)
+	}
+	previous := logFile
+	path := filepath.Join(second.AppDataPath, "gorilla.log")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stderr.Close()
+	original := os.Stderr
+	os.Stderr = stderr
+	defer func() { os.Stderr = original }()
+
+	if err := NewLog(second); err != nil {
+		t.Fatal(err)
+	}
+	Info("must not reach previous log")
+	if _, err := previous.WriteString("unexpected write"); !errors.Is(err, os.ErrClosed) || logFile != nil || logPath != "" {
+		t.Fatalf("old log still active: %v, %q", err, logPath)
+	}
+	if got, err := os.ReadFile(stderr.Name()); err != nil || !strings.Contains(string(got), path) || strings.Count(string(got), "WARN:") != 1 {
+		t.Fatalf("expected one warning identifying the path, got %q, err=%v", got, err)
+	}
+
+	if err := NewLog(config.Configuration{AppDataPath: stderr.Name()}); err == nil {
+		t.Fatal("an invalid state directory should still fail")
+	}
+}

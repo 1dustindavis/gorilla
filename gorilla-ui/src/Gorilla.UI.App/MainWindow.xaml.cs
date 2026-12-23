@@ -253,6 +253,12 @@ namespace Gorilla.UI.App
             }
         }
 
+        private void PageArea_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            // Expanded diagnostics should scroll instead of displacing the entire page.
+            WarningArea.MaxHeight = e.NewSize.Height / 2;
+        }
+
         private void UpdateShellStatus()
         {
             RestartRequiredBanner.Visibility = IsRestartRequired() ? Visibility.Visible : Visibility.Collapsed;

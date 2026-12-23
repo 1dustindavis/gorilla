@@ -20,6 +20,33 @@ public sealed class CatalogCardPresentationMapperTests
         Assert.Null(presentation.SecondaryAction);
     }
 
+    [Theory]
+    [InlineData(ObservedState.Absent, "Remove selection")]
+    [InlineData(ObservedState.Installed, "Remove")]
+    [InlineData(ObservedState.Unknown, "Remove")]
+    public void SelectedItem_OnlyConfirmedAbsenceChangesTheRemoveLabel(ObservedState state, string label)
+    {
+        var item = Item(state, installAllowed: true, removeAllowed: true);
+        item.Policy = new Policy(true, false, false, false, Selection.Install);
+
+        var action = item.CardPresentation.SecondaryAction;
+        Assert.Equal(label, action?.Label);
+        Assert.Equal(CatalogCardActionKind.Remove, action?.Kind);
+        Assert.Equal(action, item.DetailsPresentation.SecondaryAction);
+        if (state == ObservedState.Absent)
+        {
+            Assert.Contains("uninstall", action?.HelpText);
+        }
+        else
+        {
+            Assert.Null(action?.HelpText);
+        }
+
+        item.RemoveDecision = new ActionDecision(false, "required_dependency");
+        Assert.Null(item.CardPresentation.SecondaryAction);
+        Assert.Null(item.DetailsPresentation.SecondaryAction);
+    }
+
     [Fact]
     public void Installed_WithRemoveOnly_PresentsOnePrimaryRemoveAction()
     {
@@ -154,6 +181,18 @@ public sealed class CatalogCardPresentationMapperTests
 
         Assert.Equal(expected, presentation.TerminalFeedbackText);
         Assert.True(presentation.HasTerminalFeedback);
+    }
+
+    [Theory]
+    [InlineData(CatalogAction.Install, "Installation failed")]
+    [InlineData(CatalogAction.Remove, "Removal failed")]
+    public void Failure_ShortensVisibleTextButKeepsFeedbackForAnnouncements(CatalogAction action, string summary)
+    {
+        var item = Item(ObservedState.Absent, installAllowed: true, removeAllowed: true);
+        item.LatestOperation = TerminalOperation(Outcome.Failed, "Installer returned exit status 7") with { Action = action };
+
+        Assert.Equal(summary, item.CardPresentation.TerminalFeedbackSummary);
+        Assert.Equal("Failed: Installer returned exit status 7", item.CardPresentation.TerminalFeedbackText);
     }
 
     [Theory]

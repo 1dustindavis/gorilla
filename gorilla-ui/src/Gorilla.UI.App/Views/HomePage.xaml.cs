@@ -95,7 +95,7 @@ public sealed partial class HomePage : Page
         var initialLoading = state.IsInitialLoading && !state.HasUsableData;
         var loadFailed = state.HasLoadFailure;
         var successfulEmpty = state.IsSuccessfulEmpty;
-        var query = ViewModel.SearchQuery;
+        var query = ViewModel.SearchQuery.Trim();
         var noVisibleItems = ViewModel.Items.Count == 0;
         var hasSearch = !string.IsNullOrWhiteSpace(query);
 

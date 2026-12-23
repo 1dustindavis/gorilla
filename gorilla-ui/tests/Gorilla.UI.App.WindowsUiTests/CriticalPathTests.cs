@@ -87,6 +87,7 @@ public sealed class CriticalPathTests
             shell.WaitForFreshnessContaining("Updated", TimeSpan.FromSeconds(30));
             Assert.True(File.Exists(cachePath), $"Expected startup cache at {cachePath}.");
 
+            var actionTop = home.PrimaryActionTop(FixtureItemName);
             var originalAttributes = File.GetAttributes(cachePath);
             try
             {
@@ -97,6 +98,7 @@ public sealed class CriticalPathTests
 
                 Assert.True(home.HasItem(FixtureItemName));
                 Assert.True(home.PrimaryActionButton(FixtureItemName).IsEnabled);
+                Assert.InRange(home.PrimaryActionTop(FixtureItemName), actionTop - 1.0, actionTop + 1.0);
                 Assert.Contains("Updated", shell.FreshnessText, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("couldn't refresh", shell.DegradedWarningText, StringComparison.OrdinalIgnoreCase);
                 session.CaptureCheckpoint("cache-write-degraded", includeAutomationTree: true);
@@ -203,6 +205,7 @@ public sealed class CriticalPathTests
             Assert.InRange(home.PrimaryActionTop(FailureFixtureItemName), actionTopBefore - 1.0, actionTopBefore + 1.0);
             home.WaitForItemStatus(FailureFixtureItemName, "NotInstalled", TimeSpan.FromSeconds(30));
             home.EnsureItemVisible(FailureFixtureItemName);
+            session.WaitUntil(() => home.SecondaryActionButton(FailureFixtureItemName).Name == "Remove selection");
             session.CaptureCheckpoint("failure-after-install", includeAutomationTree: true);
         });
     }
@@ -226,11 +229,13 @@ public sealed class CriticalPathTests
 
             var action = home.PrimaryActionButton(FixtureItemName);
             Assert.True(action.IsEnabled);
+            var actionTop = home.PrimaryActionTop(FixtureItemName);
             action.Invoke();
             shell.WaitForInfrastructureWarningContaining("couldn't start that action", TimeSpan.FromSeconds(15));
 
             Assert.Equal(1, shell.InfrastructureWarningPresentationCount());
             Assert.DoesNotContain("Exception", shell.InfrastructureWarningText, StringComparison.OrdinalIgnoreCase);
+            Assert.InRange(home.PrimaryActionTop(FixtureItemName), actionTop - 1.0, actionTop + 1.0);
             var technicalDetails = shell.OpenAndReadInfrastructureTechnicalDetails();
             Assert.Contains("Exception type:", technicalDetails, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Exception message:", technicalDetails, StringComparison.OrdinalIgnoreCase);

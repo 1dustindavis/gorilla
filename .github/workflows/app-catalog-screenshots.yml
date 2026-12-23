@@ -129,6 +129,29 @@ jobs:
             -EnvironmentName baseline `
             -ExpectedDpi 96
 
+      - name: Check version layouts at 100, 175 and 200 percent Windows text size
+        shell: pwsh
+        run: |
+          # Change only the hosted runner's user setting. Display DPI remains at 96.
+          $key = 'HKCU:\Software\Microsoft\Accessibility'
+          $original = Get-ItemPropertyValue $key -Name TextScaleFactor -ErrorAction SilentlyContinue
+          try {
+            if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
+            foreach ($size in 100, 175, 200) {
+              Set-ItemProperty $key -Name TextScaleFactor -Type DWord -Value $size
+              ./integration/windows/app-catalog-screenshots/capture-app-catalog.ps1 `
+                -GorillaExePath "$env:GITHUB_WORKSPACE\build\gorilla.exe" `
+                -OutputDirectory "$env:GITHUB_WORKSPACE\build\app-catalog-screenshots\text-$size" `
+                -ExpectedDpi 96 -TextSize $size
+            }
+          } finally {
+            if ($null -eq $original) {
+              Remove-ItemProperty $key -Name TextScaleFactor -ErrorAction SilentlyContinue
+            } else {
+              Set-ItemProperty $key -Name TextScaleFactor -Type DWord -Value $original
+            }
+          }
+
       - name: Capture at 150 percent scaling
         shell: pwsh
         run: |

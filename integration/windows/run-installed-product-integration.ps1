@@ -173,6 +173,27 @@ function Wait-ExecutionAlias {
     throw "Installing the Gorilla MSIX did not expose the expected execution alias at '$expectedPath'"
 }
 
+function Assert-ExecutionAliasVersion {
+    param(
+        [Parameter(Mandatory = $true)][string]$AliasPath,
+        [Parameter(Mandatory = $true)][version]$PackageVersion,
+        [Parameter(Mandatory = $true)][string]$PhaseDirectory
+    )
+
+    # The WindowsApps path stays the same across upgrades. A compatible older
+    # CLI can still list apps, so check the executable the alias actually runs.
+    $expected = "gorilla v$($PackageVersion.ToString(3))"
+    $observed = (& $AliasPath -version) -join "`n"
+    $exitCode = $LASTEXITCODE
+    New-Item -ItemType Directory -Path $PhaseDirectory -Force | Out-Null
+    @("Expected: $expected", "Observed: $observed", "Exit code: $exitCode") |
+        Set-Content -LiteralPath (Join-Path $PhaseDirectory "alias-version.txt")
+    if ($exitCode -ne 0 -or $observed -cne $expected) {
+        throw "Expected execution alias '$AliasPath' to report '$expected', got '$observed' (exit $exitCode)."
+    }
+    Write-Host "[PASS] Execution alias reported $observed"
+}
+
 function Remove-TestPackage {
     if (-not $script:installedByHarness) {
         return
@@ -457,6 +478,7 @@ debug: true
         }
         Wait-ServiceState -Expected "Running"
         $oldAlias = Wait-ExecutionAlias
+        Assert-ExecutionAliasVersion -AliasPath $oldAlias -PackageVersion $previous.Version -PhaseDirectory (Join-Path $evidenceRoot "before")
         & $oldAlias -config $configPath -servicecmd InstallItem:Ps1V1 | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "Previous service did not accept Ps1V1"
@@ -523,6 +545,7 @@ debug: true
     $aliasPath = Wait-ExecutionAlias
     Write-Host "[INFO] Using installed Gorilla execution alias: $aliasPath"
     if ($upgrade) {
+        Assert-ExecutionAliasVersion -AliasPath $aliasPath -PackageVersion $candidate.Version -PhaseDirectory (Join-Path $evidenceRoot "after")
         # Wait for startup to reach the fixture before the serialized list call.
         $deadline = (Get-Date).AddSeconds(30)
         while (-not (Test-Path -LiteralPath $markerPath) -and (Get-Date) -lt $deadline) {

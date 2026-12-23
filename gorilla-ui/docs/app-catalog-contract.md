@@ -109,6 +109,8 @@ Success/failure is **not** encoded as terminal lifecycle states. A terminal `Com
 
 The result also includes a stable code and may include diagnostic detail/message on the wire/presentation path.
 
+When a running app blocks requested work, the managed report records `skipped`. App Catalog uses `Interrupted` with detail code `blocking_app_running` so the user can see the reason and retry if eligible. The install selection persists for future managed runs. A one-time Remove still clears the selection and requires a new request to retry removal.
+
 Every operation carries stable `operationId`, `itemName`, and `action` identity. `progressPercent` is nullable and remains absent when Gorilla has no measured progress; old fixed milestone percentages are not current semantics.
 
 A successful overall managed execution is not by itself proof that the requested app succeeded. Per-item/dependency execution evidence and postcondition verification determine the structured result.

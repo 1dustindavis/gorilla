@@ -33,12 +33,34 @@ See [the complete example catalog](../examples/example_catalog.yaml).
 - `version`: Desired application version.
 - `supported_architectures`: [Which devices can run this item](#supported-architectures).
 - `dependencies`: Item names that must be processed first.
+- `blocking_apps`: [Running apps that defer an action](#blocking-apps).
 - `check`: One status-check definition.
 - `installer`: Installation metadata.
 - `uninstaller`: Removal metadata for `managed_uninstalls` and optional removals.
 - `preinstall_script`: PowerShell run before installation. A nonzero exit stops the install.
 - `postinstall_script`: PowerShell run after a successful installation. A nonzero exit is reported as an error.
 - `preinstall_script_file`, `postinstall_script_file`: [PowerShell files](#script) for the same steps.
+
+## Blocking apps
+
+Set `blocking_apps: [chrome.exe, helper.exe]` on a catalog item to skip its
+install, update or removal while either process is running. Use executable
+names without paths. Matching ignores case and the optional `.exe` suffix.
+
+After the status check shows work is needed, Gorilla checks all Windows
+sessions before downloading files. It checks again after preparation,
+before a preinstall script and before launching the installer or uninstaller.
+These checks leave running apps alone and cannot prevent an app from
+starting after the last check.
+
+Gorilla logs the item and matching process at INFO level and reports
+`skipped` with code `blocking_app_running`. CheckOnly also reports the skip.
+An install that needs a blocked dependency is skipped too. Other items
+continue normally.
+
+Gorilla checks again on the next managed run if the item is still assigned.
+Retry a one-time App Catalog removal after closing the blocking app.
+Older clients ignore this field.
 
 ## Supported architectures
 

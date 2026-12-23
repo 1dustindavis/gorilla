@@ -28,8 +28,15 @@ func verifyManagedItemResultFromDetails(
 	details []optionalItemDetails,
 	detailsErr error,
 ) operationResultPayload {
-	// An explicit execution failure takes precedence over any verification
-	// failure and does not require reading additional state.
+	// A known deferral or failure takes precedence over post-run detection.
+	if execution.Outcome == installer.OutcomeSkipped && execution.ErrorCode == installer.CodeBlockingAppRunning {
+		return operationResultPayload{
+			Outcome:    appcatalog.Interrupted,
+			Code:       "execution_interrupted",
+			DetailCode: execution.ErrorCode,
+			Message:    execution.Message,
+		}
+	}
 	if execution.Outcome == installer.OutcomeFailed {
 		return executionFailureResult(execution)
 	}

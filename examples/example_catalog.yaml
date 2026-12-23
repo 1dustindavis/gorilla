@@ -1,6 +1,7 @@
 ---
 GoogleChrome:
   display_name: Google Chrome
+  blocking_apps: [chrome.exe]
   supported_architectures: [amd64]
   check:
     registry:

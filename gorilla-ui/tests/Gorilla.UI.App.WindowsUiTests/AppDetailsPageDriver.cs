@@ -1,6 +1,8 @@
+using System.Drawing;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Exceptions;
+using FlaUI.Core.Input;
 
 namespace Gorilla.UI.App.WindowsUiTests;
 
@@ -82,8 +84,62 @@ internal sealed class AppDetailsPageDriver
 
     public string OpenAndReadTechnicalDetails(string operationId)
     {
-        WaitById($"DetailsTechnicalDetails-{operationId}").Click();
+        // Navigation can still be moving the disclosure when UIA first exposes it.
+        var disclosure = _session.WaitFor(() =>
+        {
+            var element = FindById($"DetailsTechnicalDetails-{operationId}");
+            return element is { IsEnabled: true } ? element.Patterns.ExpandCollapse.PatternOrDefault : null;
+        });
+        disclosure.Expand();
         return WaitById($"DetailsTechnicalDetailsContent-{operationId}").AsTextBox().Text;
+    }
+
+    public string ClickAndReadTechnicalDetails(string operationId)
+    {
+        var id = $"DetailsTechnicalDetails-{operationId}";
+        var viewport = Root;
+
+        // The collapsed expander is just its header. Wait for navigation to settle
+        // across three polls before sending a single pointer click outside the loop.
+        var previous = Rectangle.Empty;
+        var samples = 0;
+        var center = Point.Empty;
+        _session.WaitUntil(() =>
+        {
+            var element = FindById(id);
+            if (element is not { IsEnabled: true }
+                || element.Patterns.ExpandCollapse.Pattern.ExpandCollapseState.Value != ExpandCollapseState.Collapsed)
+            {
+                samples = 0;
+                return false;
+            }
+
+            var bounds = element.BoundingRectangle;
+            center = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+            if (element.IsOffscreen || bounds.Width <= 0 || bounds.Height <= 0 || !viewport.BoundingRectangle.Contains(center))
+            {
+                samples = 0;
+                // The disclosure is the last control in the Details scroll viewer.
+                var scroll = viewport.Patterns.Scroll.PatternOrDefault;
+                if (scroll is not null && scroll.VerticallyScrollable)
+                {
+                    scroll.SetScrollPercent(scroll.HorizontalScrollPercent, 100);
+                }
+                return false;
+            }
+            samples = bounds == previous ? samples + 1 : 1;
+            previous = bounds;
+            return samples >= 3;
+        });
+
+        Mouse.Click(center);
+        _session.WaitUntil(() => FindById(id)?.Patterns.ExpandCollapse.Pattern.ExpandCollapseState.Value
+            == ExpandCollapseState.Expanded);
+        return _session.WaitFor(() =>
+        {
+            var text = FindById($"DetailsTechnicalDetailsContent-{operationId}")?.AsTextBox().Text;
+            return string.IsNullOrWhiteSpace(text) ? null : text;
+        });
     }
 
     private AutomationElement WaitById(string automationId)

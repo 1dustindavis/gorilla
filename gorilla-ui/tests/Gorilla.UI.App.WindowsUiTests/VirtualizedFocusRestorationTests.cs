@@ -10,7 +10,8 @@ public sealed class VirtualizedFocusRestorationTests
 {
     private const string BasicFixtureItemName = "Ps1V1";
     private const string FailureFixtureItemName = "Ps1Failure";
-    private const int CatalogExpansionCount = 30;
+    // Keep the target beyond the GridView's offscreen realization cache.
+    private const int CatalogExpansionCount = 90;
     private const int ActivityOperationCount = 10;
 
     [Fact]

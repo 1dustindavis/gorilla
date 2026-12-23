@@ -13,7 +13,7 @@ import (
 
 func failingCommandRunner(runnerErr error) commandRunner {
 	return func(command string, arguments []string) (subprocess.Result, error) {
-		if command == commandNupkg && len(arguments) > 0 && arguments[0] == "list" {
+		if command == commandNupkg && len(arguments) > 0 && arguments[0] == "search" {
 			return subprocess.Result{Stdout: "chef-client"}, nil
 		}
 		return subprocess.Result{Stdout: "runner output"}, runnerErr
@@ -73,6 +73,30 @@ func TestUninstallerCommandErrorsPropagateForAllTypes(t *testing.T) {
 			}
 			if output != "runner output" {
 				t.Fatalf("expected runner output, got %q", output)
+			}
+		})
+	}
+}
+
+func TestNupkgNoMatchStopsBeforeAction(t *testing.T) {
+	download.SetConfig(downloadCfg)
+	for _, action := range []struct {
+		name string
+		run  func(catalog.Item, string, string, commandRunner) (string, error)
+	}{
+		{"install", installItemResultWithRunner},
+		{"uninstall", uninstallItemResultWithRunner},
+	} {
+		t.Run(action.name, func(t *testing.T) {
+			runner := func(command string, arguments []string) (subprocess.Result, error) {
+				if command != commandNupkg || len(arguments) == 0 || arguments[0] != "search" {
+					t.Fatalf("unexpected action: %s %v", command, arguments)
+				}
+				return subprocess.Result{Stdout: "\r\n"}, nil
+			}
+			_, err := action.run(nupkgItem, "", "testdata/", runner)
+			if err == nil || !strings.Contains(err.Error(), "no package id") || !strings.Contains(err.Error(), "package_id") {
+				t.Fatalf("expected missing ID and override guidance, got %v", err)
 			}
 		})
 	}

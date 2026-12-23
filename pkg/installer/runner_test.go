@@ -30,7 +30,7 @@ func TestGetNupkgIDsWithRunner(t *testing.T) {
 	if gotCommand != commandNupkg {
 		t.Fatalf("command = %q, want %q", gotCommand, commandNupkg)
 	}
-	wantArguments := []string{"list", "--version=1.2.3", "--id-only", "-r", "-s", `C:\packages`}
+	wantArguments := []string{"search", "--version=1.2.3", "--id-only", "-r", "-s", `C:\packages`}
 	if !reflect.DeepEqual(gotArguments, wantArguments) {
 		t.Fatalf("arguments = %#v, want %#v", gotArguments, wantArguments)
 	}
@@ -107,8 +107,8 @@ func TestResolveNupkgIDWithRunnerPropagatesLookupError(t *testing.T) {
 	}
 
 	_, err := resolveNupkgIDWithRunner("Chef Client", `C:\packages`, "--version=1.2.3", "", runner)
-	if !errors.Is(err, lookupErr) {
-		t.Fatalf("error = %v, want %v", err, lookupErr)
+	if !errors.Is(err, lookupErr) || !strings.Contains(err.Error(), "choco search") {
+		t.Fatalf("expected choco search context wrapping %v, got %v", lookupErr, err)
 	}
 }
 

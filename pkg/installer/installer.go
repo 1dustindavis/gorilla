@@ -156,16 +156,15 @@ func (w *lineDebugWriter) Flush() {
 	w.pending.Reset()
 }
 
-// Get a Nupkg's id using `choco list`
+// Chocolatey 2.x restricts list to installed packages. Search the local
+// directory by version without assuming the ID or deriving it from the filename.
 func getNupkgIDsWithRunner(nupkgDir, versionArg string, runner commandRunner) ([]string, error) {
-
-	// Compile the arguments needed to get the id
-	command := commandNupkg
-	arguments := []string{"list", versionArg, "--id-only", "-r", "-s", nupkgDir}
-
-	// Run the command and parse each non-empty line as a candidate id
-	result, cmdErr := runner(command, arguments)
-	if result.StdoutTruncated && cmdErr == nil {
+	arguments := []string{"search", versionArg, "--id-only", "-r", "-s", nupkgDir}
+	result, err := runner(commandNupkg, arguments)
+	if err != nil {
+		return nil, fmt.Errorf("choco search %s in %q: %w", versionArg, nupkgDir, err)
+	}
+	if result.StdoutTruncated {
 		return nil, fmt.Errorf("choco package id output exceeded %d bytes and was truncated", subprocess.CaptureLimit)
 	}
 	outputLines := strings.Split(result.Stdout, "\n")
@@ -178,7 +177,7 @@ func getNupkgIDsWithRunner(nupkgDir, versionArg string, runner commandRunner) ([
 		ids = append(ids, candidate)
 	}
 
-	return ids, cmdErr
+	return ids, nil
 }
 
 func resolveNupkgIDWithRunner(itemName, nupkgDir, versionArg, packageID string, runner commandRunner) (string, error) {

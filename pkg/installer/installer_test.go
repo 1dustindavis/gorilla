@@ -145,7 +145,7 @@ func fakeRunCommand(command string, arguments []string) (subprocess.Result, erro
 
 func fakeInstallerRunner(nupkgID string) commandRunner {
 	return func(command string, arguments []string) (subprocess.Result, error) {
-		if command == commandNupkg && len(arguments) > 0 && arguments[0] == "list" {
+		if command == commandNupkg && len(arguments) > 0 && arguments[0] == "search" {
 			return subprocess.Result{Stdout: nupkgID}, nil
 		}
 		return subprocess.Result{Stdout: fmt.Sprint(append([]string{command}, arguments...))}, nil
@@ -465,7 +465,7 @@ func TestInstallItemNupkgWithExplicitPackageID(t *testing.T) {
 
 func TestInstallItemNupkgAmbiguousPackageID(t *testing.T) {
 	runCommand = func(command string, arguments []string) (subprocess.Result, error) {
-		if len(arguments) > 0 && arguments[0] == "list" {
+		if len(arguments) > 0 && arguments[0] == "search" {
 			return subprocess.Result{Stdout: "chef-client\nchef-client-alt"}, nil
 		}
 		t.Fatalf("unexpected install command was executed: %s %s", command, strings.Join(arguments, " "))
@@ -519,7 +519,7 @@ func TestUninstallItemNupkgWithExplicitPackageID(t *testing.T) {
 
 func TestUninstallItemNupkgAmbiguousPackageID(t *testing.T) {
 	runCommand = func(command string, arguments []string) (subprocess.Result, error) {
-		if len(arguments) > 0 && arguments[0] == "list" {
+		if len(arguments) > 0 && arguments[0] == "search" {
 			return subprocess.Result{Stdout: "chef-client\nchef-client-alt"}, nil
 		}
 		t.Fatalf("unexpected uninstall command was executed: %s %s", command, strings.Join(arguments, " "))

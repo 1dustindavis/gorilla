@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,6 +20,44 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/report"
 	"github.com/1dustindavis/gorilla/pkg/service"
 )
+
+func TestCLIInvalidConfiguration(t *testing.T) {
+	// Exercise the real CLI in a subprocess because configuration errors call os.Exit.
+	if os.Getenv("GORILLA_TEST_INVALID_CONFIG") == "1" {
+		os.Args = append([]string{"gorilla"}, flag.Args()...)
+		main()
+		return
+	}
+
+	for _, tc := range []struct{ missing, contents string }{
+		{"manifest", "url: https://example.invalid/\n"},
+		{"url", "manifest: base\n"},
+	} {
+		t.Run(tc.missing, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config Ω.yaml")
+			if err := os.WriteFile(path, []byte(tc.contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, option := range []string{"-c", "-config"} {
+				cmd := exec.Command(os.Args[0], "-test.run=^TestCLIInvalidConfiguration$", "--", option, path)
+				cmd.Env = append(os.Environ(), "GORILLA_TEST_INVALID_CONFIG=1")
+				var stdout, stderr bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &stdout, &stderr
+				var exit *exec.ExitError
+				if err := cmd.Run(); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+					t.Fatalf("%s: got %v, want exit 1", option, err)
+				}
+				if stdout.Len() != 0 {
+					t.Errorf("%s: unexpected stdout %q", option, stdout.String())
+				}
+				want := fmt.Sprintf("invalid configuration %q: %s is required\n", path, tc.missing)
+				if got := stderr.String(); got != want {
+					t.Errorf("%s: stderr = %q, want %q", option, got, want)
+				}
+			}
+		})
+	}
+}
 
 func TestFactsDispatchNeverRunsSoftware(t *testing.T) {
 	oldCollect, oldGet, oldPath := collectFactsFunc, configGetFunc, config.ConfigPath()

@@ -92,13 +92,20 @@ $testArgs = @(
     "test", $testProject,
     "-c", "Release",
     "--no-build",
+    "--logger", "console;verbosity=normal",
     "--logger", "trx;LogFileName=$ResultPrefix.trx",
     "--results-directory", $ResultsDirectory
 )
+if ($Phase) {
+    # An in-process polling deadline cannot interrupt a blocked UI Automation call.
+    # Keep VSTest's test sequence in the phase evidence without uploading memory dumps.
+    $testArgs += @("--blame-hang-timeout", "3m", "--blame-hang-dump-type", "none")
+}
 if (-not [string]::IsNullOrWhiteSpace($TestFilter)) {
     $testArgs += @("--filter", $TestFilter)
 }
 
+Write-Host "Starting Windows UI tests with filter '$TestFilter'"
 & dotnet @testArgs
 if ($LASTEXITCODE -ne 0) {
     throw "Windows UI tests failed"

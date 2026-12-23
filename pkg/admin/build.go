@@ -161,7 +161,12 @@ func replaceCatalogs(repoPath string, catalogNames []string, outputs map[string]
 	hadExisting := false
 	if info, err := os.Stat(catalogsPath); err == nil {
 		if runtime.GOOS != "windows" && info.IsDir() {
-			if err := os.Chmod(stagedCatalogs, info.Mode().Perm()); err != nil {
+			// Moving a directory between parents and cleaning it up on
+			// failure both require write access. Keep staging removable.
+			if info.Mode()&0200 == 0 {
+				return fmt.Errorf("catalogs directory must be writable by its owner: %s", catalogsPath)
+			}
+			if err := os.Chmod(stagedCatalogs, info.Mode()); err != nil {
 				return fmt.Errorf("preserve catalogs directory permissions: %w", err)
 			}
 		}

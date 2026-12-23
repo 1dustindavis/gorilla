@@ -64,9 +64,17 @@ test ! -e "$fixture/packages/live/live-1.exe"
 test ! -e "$fixture/packages/live/live-2.exe"
 test ! -e "$fixture/packages/abandoned/abandoned.exe"
 
-chmod 0750 "$fixture/catalogs"
+# Refuse a read-only destination without leaving staging that blocks retries.
+chmod 0555 "$fixture/catalogs"
+if "$gorilla" admin build --repo "$fixture"; then
+  echo "Rebuilt a read-only catalogs directory" >&2
+  exit 1
+fi
+check_catalog_permissions 0555
+
+chmod 1750 "$fixture/catalogs"
 (umask 022 && "$gorilla" admin build --repo "$fixture")
-check_catalog_permissions 0750
+check_catalog_permissions 1750
 test -s "$fixture/catalogs/base.yaml"
 grep -q 'Live:' "$fixture/catalogs/base.yaml"
 if grep -q 'Abandoned:' "$fixture/catalogs/base.yaml"; then

@@ -63,16 +63,20 @@ Options:
 -d, -debug          enable debug output
 -a, -about          displays the version number and other build info
 -V, -version        display the version number
--s, -service        run Gorilla as a Windows service
+-s, -service        Windows Service Control Manager entry point
 -S, -servicecmd     send a command to a running Gorilla service (GetExecutionStatus|ListOptionalInstalls|InstallItem:itemName|RemoveItem:itemName|StreamOperationStatus:operationId)
 -serviceinstall     install Gorilla as a Windows service
 -serviceremove      remove Gorilla Windows service
 -servicestart       start Gorilla Windows service
 -servicestop        stop Gorilla Windows service
--servicestatus      show Gorilla Windows service status
+-servicestatus      show Windows service status (run elevated)
 -h, -help           display this help message
 
-Repository administration uses the separate command boundary:
+Inspect facts for conditional assignments:
+  gorilla facts [-c <path>] [--json]
+
+Repository administration:
+  gorilla admin validate [--repo <path>]
   gorilla admin build [--repo <path>]
   gorilla admin cleanup [--repo <path>] [--keep N] [--apply]
 
@@ -200,6 +204,16 @@ func Read(path string) (Configuration, error) {
 	return cfg, nil
 }
 
+func validateManagedConfig(cfg Configuration) error {
+	if cfg.Manifest == "" {
+		return fmt.Errorf("manifest is required")
+	}
+	if cfg.URL == "" {
+		return fmt.Errorf("url is required")
+	}
+	return nil
+}
+
 // FromFlags loads a managed configuration after command dispatch.
 func FromFlags() Configuration {
 	if flag.NArg() != 0 {
@@ -219,13 +233,8 @@ func FromFlags() Configuration {
 
 	// Normal run mode requires both manifest and URL.
 	if !serviceControlMode && !serviceClientMode {
-		if cfg.Manifest == "" {
-			fmt.Println("Invalid configuration - Manifest: ", err)
-			osExit(1)
-		}
-
-		if cfg.URL == "" {
-			fmt.Println("Invalid configuration - URL: ", err)
+		if err := validateManagedConfig(cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "invalid configuration %q: %v\n", configPath, err)
 			osExit(1)
 		}
 	}

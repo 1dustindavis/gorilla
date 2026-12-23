@@ -15,6 +15,17 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Keep the longer startup window for requests that can change machine state.
+// This timeout only covers opening the pipe, never waiting for a reply.
+func pipeConnectTimeout(action string) time.Duration {
+	switch action {
+	case actionGetExecutionStatus, actionListOptionalInstalls:
+		return 5 * time.Second
+	default:
+		return 30 * time.Second
+	}
+}
+
 func sendCommand(cfg config.Configuration, cmd Command) (CommandResponse, error) {
 	requestEnvelope, err := makeRequestEnvelope(cmd)
 	if err != nil {
@@ -22,7 +33,7 @@ func sendCommand(cfg config.Configuration, cmd Command) (CommandResponse, error)
 	}
 
 	pipePath := servicePipePath(cfg.ServicePipeName)
-	conn, err := openPipe(pipePath, 30*time.Second)
+	conn, err := openPipe(pipePath, pipeConnectTimeout(cmd.Action))
 	if err != nil {
 		return CommandResponse{}, fmt.Errorf("failed to connect to service pipe %s: %w", pipePath, err)
 	}

@@ -50,11 +50,10 @@ gorilla.exe -c C:\ProgramData\gorilla\config.yaml -servicestop
 gorilla.exe -c C:\ProgramData\gorilla\config.yaml -serviceremove
 ```
 
-Run the service loop in the foreground for troubleshooting:
-
-```powershell
-gorilla.exe -c C:\ProgramData\gorilla\config.yaml -service
-```
+Windows uses `-service` when the Service Control Manager launches Gorilla.
+Running it directly from a console fails because there is no connection to the
+service controller. To troubleshoot, check `-servicestatus` from an elevated shell
+and inspect `<app_data_path>\gorilla.log`.
 
 Managed runs that share an `app_data_path` do not run at the same time. If the
 service or another standalone process already owns execution, Gorilla fails the
@@ -73,6 +72,12 @@ gorilla.exe -S InstallItem:VLC
 gorilla.exe -S RemoveItem:VLC
 gorilla.exe -S StreamOperationStatus:<operationId>
 ```
+
+A standard user may see **Access is denied** from `-servicestatus`, which queries
+the Windows Service Control Manager. Use `-S GetExecutionStatus` to check for
+active work through Gorilla's named pipe. The CLI retries opening the pipe for
+up to five seconds for `GetExecutionStatus` and `ListOptionalInstalls`, and
+30 seconds for other commands. These limits apply only to connecting.
 
 `GetExecutionStatus` reports `busy` or `idle` immediately for service work and
 standalone Gorilla runs sharing the service's `app_data_path`. If the service

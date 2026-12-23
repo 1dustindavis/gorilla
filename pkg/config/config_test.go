@@ -72,6 +72,20 @@ func TestParseArguments(t *testing.T) {
 	}
 }
 
+func TestValidateManagedConfig(t *testing.T) {
+	for _, tt := range []struct {
+		cfg  Configuration
+		want string
+	}{
+		{Configuration{URL: "https://example.com/"}, "manifest is required"},
+		{Configuration{Manifest: "base"}, "url is required"},
+	} {
+		if err := validateManagedConfig(tt.cfg); err == nil || err.Error() != tt.want {
+			t.Errorf("validateManagedConfig() = %v, want %q", err, tt.want)
+		}
+	}
+}
+
 func Example() {
 	origExit := osExit
 	defer func() { osExit = origExit }()
@@ -99,16 +113,20 @@ func Example() {
 	// -d, -debug          enable debug output
 	// -a, -about          displays the version number and other build info
 	// -V, -version        display the version number
-	// -s, -service        run Gorilla as a Windows service
+	// -s, -service        Windows Service Control Manager entry point
 	// -S, -servicecmd     send a command to a running Gorilla service (GetExecutionStatus|ListOptionalInstalls|InstallItem:itemName|RemoveItem:itemName|StreamOperationStatus:operationId)
 	// -serviceinstall     install Gorilla as a Windows service
 	// -serviceremove      remove Gorilla Windows service
 	// -servicestart       start Gorilla Windows service
 	// -servicestop        stop Gorilla Windows service
-	// -servicestatus      show Gorilla Windows service status
+	// -servicestatus      show Windows service status (run elevated)
 	// -h, -help           display this help message
 	//
-	// Repository administration uses the separate command boundary:
+	// Inspect facts for conditional assignments:
+	//   gorilla facts [-c <path>] [--json]
+	//
+	// Repository administration:
+	//   gorilla admin validate [--repo <path>]
 	//   gorilla admin build [--repo <path>]
 	//   gorilla admin cleanup [--repo <path>] [--keep N] [--apply]
 }

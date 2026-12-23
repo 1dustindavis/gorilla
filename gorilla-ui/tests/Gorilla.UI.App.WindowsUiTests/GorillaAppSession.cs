@@ -32,6 +32,15 @@ internal sealed class GorillaAppSession : IDisposable
 
     public Window MainWindow { get; private set; } = null!;
 
+    public double WindowScale
+    {
+        get
+        {
+            var dpi = GetDpiForWindow(_process.MainWindowHandle);
+            return dpi == 0 ? throw new InvalidOperationException("Could not read the app window DPI.") : dpi / 96.0;
+        }
+    }
+
     public static GorillaAppSession Launch()
     {
         var appUserModelId = Environment.GetEnvironmentVariable("GORILLA_UI_APP_ID");
@@ -364,6 +373,9 @@ internal sealed class GorillaAppSession : IDisposable
         _process.Dispose();
         _automation.Dispose();
     }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint hWnd);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

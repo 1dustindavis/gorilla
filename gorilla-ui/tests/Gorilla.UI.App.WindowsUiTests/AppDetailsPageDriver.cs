@@ -82,7 +82,13 @@ internal sealed class AppDetailsPageDriver
 
     public string OpenAndReadTechnicalDetails(string operationId)
     {
-        WaitById($"DetailsTechnicalDetails-{operationId}").Click();
+        // Navigation can still be moving the disclosure when UIA first exposes it.
+        var disclosure = _session.WaitFor(() =>
+        {
+            var element = FindById($"DetailsTechnicalDetails-{operationId}");
+            return element is { IsEnabled: true } ? element.Patterns.ExpandCollapse.PatternOrDefault : null;
+        });
+        disclosure.Expand();
         return WaitById($"DetailsTechnicalDetailsContent-{operationId}").AsTextBox().Text;
     }
 

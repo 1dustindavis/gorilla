@@ -26,8 +26,10 @@ public sealed class CatalogSurfaceTests
             _ = home.WaitForCard(FailureFixtureItemName);
             _ = home.WaitForCard(InstalledFixtureItemName);
 
-            var width = home.CardWidth(FixtureItemName);
-            Assert.InRange(width, 299.5, 340.5);
+            // UIA measures the inner Border in physical pixels. The grid slot
+            // includes the GridViewItem's 10 DIP right margin.
+            var slotWidth = home.CardWidth(FixtureItemName) / session.WindowScale + 10;
+            Assert.InRange(slotWidth, 299.5, 340.5);
             Assert.False(home.HasDescriptionElement(FixtureItemName));
             Assert.False(home.HasDescriptionElement(FailureFixtureItemName));
             Assert.False(home.HasDescriptionElement(InstalledFixtureItemName));

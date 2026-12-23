@@ -12,7 +12,8 @@ public sealed class IconPresentationTests
 {
     private const string IconItemName = "Ps1V1";
     private const string FallbackItemName = "Ps1Failure";
-    private const int VirtualizationCount = 30;
+    // Keep the target beyond the GridView's offscreen realization cache.
+    private const int VirtualizationCount = 90;
 
     [Fact]
     [Trait("E2EPhase", "Healthy")]

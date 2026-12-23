@@ -484,6 +484,7 @@ $(Build-CheckScript -Path $msiMarker -Target "2.0.0" | ForEach-Object { "      $
     hash: $hashMsiV2
   version: 2.0.0
 
+# Exercise ID discovery on install and removal, and an explicit ID on update.
 NupkgV1:
   display_name: NupkgV1
   check:
@@ -493,7 +494,6 @@ $(Build-CheckScript -Path $nupkgMarker -Target "1.0.0" | ForEach-Object { "     
     type: nupkg
     location: packages/nupkg/gorilla-it-nupkg.1.0.0.nupkg
     hash: $hashNupkgV1
-    package_id: gorilla-it-nupkg
   uninstaller:
     type: nupkg
     location: packages/nupkg/gorilla-it-nupkg.1.0.0.nupkg
@@ -515,7 +515,6 @@ $(Build-CheckScript -Path $nupkgMarker -Target "2.0.0" | ForEach-Object { "     
     type: nupkg
     location: packages/nupkg/gorilla-it-nupkg.2.0.0.nupkg
     hash: $hashNupkgV2
-    package_id: gorilla-it-nupkg
   version: 2.0.0
 
 Ps1V1:

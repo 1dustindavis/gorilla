@@ -157,7 +157,7 @@ check:
 - `hash`: Required SHA-256 for downloaded packages.
 - `arguments`: Optional arguments for MSI, EXE, or MSIX installation and EXE removal.
 - `additional_files`: [Files the installer or uninstaller needs](#additional-files).
-- `package_id`: Optional Chocolatey package ID for `nupkg`; setting it avoids ambiguous automatic detection.
+- `package_id`: Optional Chocolatey package ID for `nupkg`. If omitted for a versioned item, Gorilla uses `choco search` in the local package directory. Set `package_id` on the installer or uninstaller if multiple packages match the version.
 
 Pass each MSI property as one `NAME=value` argument, even when the value contains spaces. Gorilla adds the Windows Installer quotes. Use YAML single quotes around the entire argument to preserve backslashes.
 

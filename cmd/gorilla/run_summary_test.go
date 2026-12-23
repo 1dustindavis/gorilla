@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,6 +21,85 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/process"
 	"github.com/1dustindavis/gorilla/pkg/report"
 )
+
+func TestCLIRunSummaryInvalidInput(t *testing.T) {
+	if os.Getenv("GORILLA_TEST_SUMMARY_INPUT") == "1" {
+		os.Args = append([]string{"gorilla"}, flag.Args()...)
+		main()
+		return
+	}
+
+	const valid = "url: https://example.invalid/\nmanifest: base\n"
+	path := filepath.Join(t.TempDir(), "check.yaml")
+	for _, tc := range []struct {
+		name, contents string
+		args           []string
+		want           string
+	}{
+		{"facts", valid, []string{"facts"}, "-run-summary cannot be used with facts"},
+		{"facts JSON", valid, []string{"facts", "--json"}, "-run-summary cannot be used with facts"},
+		{"missing manifest", "url: https://example.invalid/\n", nil, fmt.Sprintf("invalid configuration %q: manifest is required", path)},
+		{"missing URL", "manifest: base\n", nil, fmt.Sprintf("invalid configuration %q: url is required", path)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tc.contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"-test.run=^TestCLIRunSummaryInvalidInput$", "--", "-c", path, "-run-summary"}
+			cmd := exec.Command(os.Args[0], append(args, tc.args...)...)
+			cmd.Env = append(os.Environ(), "GORILLA_TEST_SUMMARY_INPUT=1")
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			var exit *exec.ExitError
+			if err := cmd.Run(); !errors.As(err, &exit) || exit.ExitCode() != 1 || stdout.Len() != 0 || stderr.String() != tc.want+"\n" {
+				t.Fatalf("expected exit 1, empty stdout and stderr %q, got %v, stdout %q, stderr %q", tc.want, err, stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+func TestRunSummaryClosedPipe(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		runErr error
+	}{
+		{"successful run", nil},
+		{"failed run", errors.New("test repository unavailable")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withManagedExecutionHooks(t)
+			cfg := config.Configuration{AppDataPath: t.TempDir(), CachePath: t.TempDir(), RunSummary: true}
+			t.Cleanup(gorillalog.Close)
+			if tc.runErr != nil {
+				manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
+					return nil, nil, tc.runErr
+				}
+			}
+			reader, writer, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer writer.Close()
+			if err := reader.Close(); err != nil {
+				t.Fatal(err)
+			}
+			old := os.Stdout
+			os.Stdout = writer
+			defer func() { os.Stdout = old }()
+			_, err = managedRun(cfg)
+			var writeErr *os.PathError
+			if !errors.As(err, &writeErr) || writeErr.Op != "write" || !strings.Contains(err.Error(), "unable to write run summary") {
+				t.Fatalf("expected summary write error, got %v", err)
+			}
+			if tc.runErr != nil && !errors.Is(err, tc.runErr) {
+				t.Fatalf("missing original run error in %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(cfg.AppDataPath, "GorillaReport.json")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
 
 func TestStandaloneRunSummary(t *testing.T) {
 	success := report.ItemResult{ItemName: "Editor", Action: "install", Outcome: installer.OutcomeSucceeded}

@@ -54,7 +54,9 @@ Run `gorilla -C` to preview changes without replacing the saved report. Planned 
 
 For a standalone managed run, exit code 0 means Gorilla returned without a run-wide error. Individual items can fail or be skipped, a restart can interrupt processing, and saving the report can fail even with exit 0. Startup, execution-lock and repository errors can produce a nonzero exit.
 
-Use `-run-summary` to read the current run directly from stdout. Gorilla writes one JSON object and sends console diagnostics to stderr, including with `-v` or `-d`. It keeps the usual exit codes and still attempts to save the full report. The summary contains the same `Results` entries as the report, a `RunErrorCode` (empty on a normal run), `RestartInitiated` and `ReportSaved`. The last field describes this run's write, independently of the item results. Ignore any existing file if the summary is missing or `ReportSaved` is false.
+Use `-run-summary` to read the current run directly from stdout. Gorilla writes one JSON object and sends console diagnostics to stderr, including with `-v` or `-d`. The summary contains the same `Results` entries as the report, a `RunErrorCode` (empty on a normal run), `RestartInitiated` and `ReportSaved`. The last field describes this run's write, independently of the item results. Ignore any existing file if the summary is missing or `ReportSaved` is false.
+
+With `-run-summary`, failure to write the summary to stdout also causes a nonzero exit. Gorilla attempts to save the full report before writing the summary. Work may already have completed, so check the current installation state before retrying.
 
 ```powershell
 $json = & gorilla.exe -c .\config.yaml -run-summary
@@ -72,4 +74,4 @@ $skipped | Select-Object ItemName, Action, ErrorCode
 if ($failed.Count) { throw "Failed items include $($failed.ItemName -join ', ')" }
 ```
 
-A skipped item may be deferred or ineligible. Check its `ErrorCode` before deciding whether to retry. Startup errors can occur before a summary exists. Use `-C` separately for previews. Service commands such as `-S InstallItem:Example` acknowledge requests asynchronously and do not produce run summaries.
+A skipped item may be deferred or ineligible. Check its `ErrorCode` before deciding whether to retry. Startup errors can occur before a summary exists. Run `facts` and `-C` previews separately from `-run-summary`. Service commands such as `-S InstallItem:Example` acknowledge requests asynchronously and do not produce run summaries.

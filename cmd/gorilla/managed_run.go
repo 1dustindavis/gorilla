@@ -131,7 +131,7 @@ func executeManagedRun(cfg config.Configuration, serviceRun bool) (managedrun.Ru
 			RestartInitiated: result.RestartInitiated,
 		}
 		if err := json.NewEncoder(os.Stdout).Encode(summary); err != nil {
-			gorillalog.Warn("Unable to write run summary:", err)
+			return result, errors.Join(runErr, fmt.Errorf("unable to write run summary: %w", err))
 		}
 		return result, runErr
 	}

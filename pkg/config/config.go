@@ -186,6 +186,9 @@ func Get() Configuration {
 // ConfigPath returns the configured path after global flags have been parsed.
 func ConfigPath() string { return configArg }
 
+// RunSummaryRequested reports whether the global -run-summary flag is enabled.
+func RunSummaryRequested() bool { return runSummaryArg }
+
 // Read loads file settings and resolves the shared application data directory.
 func Read(path string) (Configuration, error) {
 	var cfg Configuration
@@ -202,6 +205,16 @@ func Read(path string) (Configuration, error) {
 		cfg.AppDataPath = filepath.Clean(cfg.AppDataPath)
 	}
 	return cfg, nil
+}
+
+func validateManagedConfig(cfg Configuration) error {
+	if cfg.Manifest == "" {
+		return fmt.Errorf("manifest is required")
+	}
+	if cfg.URL == "" {
+		return fmt.Errorf("url is required")
+	}
+	return nil
 }
 
 // FromFlags loads a managed configuration after command dispatch.
@@ -223,13 +236,8 @@ func FromFlags() Configuration {
 
 	// Normal run mode requires both manifest and URL.
 	if !serviceControlMode && !serviceClientMode {
-		if cfg.Manifest == "" {
-			fmt.Println("Invalid configuration - Manifest: ", err)
-			osExit(1)
-		}
-
-		if cfg.URL == "" {
-			fmt.Println("Invalid configuration - URL: ", err)
+		if err := validateManagedConfig(cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "invalid configuration %q: %v\n", configPath, err)
 			osExit(1)
 		}
 	}

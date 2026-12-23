@@ -44,6 +44,9 @@ func run(args []string) error {
 		return err
 	}
 	if flag.Arg(0) == "facts" {
+		if config.RunSummaryRequested() {
+			return fmt.Errorf("-run-summary cannot be used with facts")
+		}
 		flags := flag.NewFlagSet("gorilla facts", flag.ContinueOnError)
 		path := config.ConfigPath()
 		flags.StringVar(&path, "config", path, "configuration file")

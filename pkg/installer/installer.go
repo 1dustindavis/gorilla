@@ -225,7 +225,14 @@ func installItemResult(item catalog.Item, itemURL, cachePath string) (string, er
 }
 
 func installItemResultWithRunner(item catalog.Item, itemURL, cachePath string, runner commandRunner) (string, error) {
+	absFile, err := downloadInstaller(item, itemURL, cachePath)
+	if err != nil {
+		return err.Error(), err
+	}
+	return runInstall(item, absFile, runner)
+}
 
+func downloadInstaller(item catalog.Item, itemURL, cachePath string) (string, error) {
 	// Determine the paths needed for download and install
 	relPath, fileName := path.Split(item.Installer.Location)
 	absPath := filepath.Join(cachePath, relPath)
@@ -236,13 +243,18 @@ func installItemResultWithRunner(item catalog.Item, itemURL, cachePath string, r
 	if !valid {
 		msg := fmt.Sprint("Unable to download valid file: ", itemURL)
 		gorillalog.Warn(msg)
-		return msg, executionError{code: "download_failed", message: msg}
+		return "", executionError{code: "download_failed", message: msg}
 	}
 
-	return runInstall(item, absFile, runner)
+	return absFile, nil
 }
 
 func runInstall(item catalog.Item, absFile string, runner commandRunner) (string, error) {
+	// Preparation may have taken long enough for a blocking app to start.
+	if err := checkBlockingApps(item.BlockingApps); err != nil {
+		return "", err
+	}
+
 	// Determine the install type and command to pass
 	var installCmd string
 	var installArgs []string
@@ -266,6 +278,10 @@ func runInstall(item catalog.Item, absFile string, runner commandRunner) (string
 			return msg, err
 		}
 
+		// Looking up the package ID can itself run a Chocolatey command.
+		if err := checkBlockingApps(item.BlockingApps); err != nil {
+			return "", err
+		}
 		// Now pass the id along with the parent directory
 		gorillalog.Info("Installing nupkg for", item.DisplayName)
 		installCmd = commandNupkg
@@ -355,6 +371,9 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 		)
 		uninstallCmd := commandPs1
 		uninstallArgs := subprocess.PowerShellCommandArguments(removeCmd)
+		if err := checkBlockingApps(item.BlockingApps); err != nil {
+			return "", err
+		}
 		result, errOut := runner(uninstallCmd, uninstallArgs)
 		if errOut != nil {
 			gorillalog.Warn(item.DisplayName, item.Version, "Uninstallation FAILED")
@@ -384,6 +403,11 @@ func uninstallItemResultWithRunner(item catalog.Item, itemURL, cachePath string,
 }
 
 func runUninstall(item catalog.Item, target string, runner commandRunner) (string, error) {
+	// Preparation may have taken long enough for a blocking app to start.
+	if err := checkBlockingApps(item.BlockingApps); err != nil {
+		return "", err
+	}
+
 	// Determine the uninstall type and build the command
 	var uninstallCmd string
 	var uninstallArgs []string
@@ -408,6 +432,10 @@ func runUninstall(item catalog.Item, target string, runner commandRunner) (strin
 			return msg, err
 		}
 
+		// Looking up the package ID can itself run a Chocolatey command.
+		if err := checkBlockingApps(item.BlockingApps); err != nil {
+			return "", err
+		}
 		// Now pass the id along with the parent directory
 		gorillalog.Info("Uninstalling nupkg for", item.DisplayName)
 		uninstallCmd = commandNupkg
@@ -558,6 +586,36 @@ func blockingApp(apps []string) (string, error) {
 	return findBlockingApp(names)
 }
 
+func checkBlockingApps(apps []string) error {
+	app, err := blockingApp(apps)
+	if err != nil {
+		return executionError{code: "blocking_app_check_failed", message: fmt.Sprintf("Unable to check blocking apps: %v", err)}
+	}
+	if app != "" {
+		return executionError{code: CodeBlockingAppRunning, message: fmt.Sprintf("%q is running", app)}
+	}
+	return nil
+}
+
+// Treat a blocker found at any stage as the same expected deferral.
+func (r Result) actionError(err error) Result {
+	prefix, fallback := "Installation error:", "installer_failed"
+	if r.Action == "uninstall" {
+		prefix, fallback = "Uninstallation error:", "uninstaller_failed"
+	}
+	r.ErrorCode = resultErrorCode(err, fallback)
+	if r.ErrorCode == CodeBlockingAppRunning {
+		r.Outcome = OutcomeSkipped
+		r.Message = fmt.Sprintf("Skipping %s of %q this run because %v", r.Action, r.ItemName, err)
+		gorillalog.Info(r.Message)
+		return r
+	}
+	r.Outcome = OutcomeFailed
+	r.Message = fmt.Sprintf("%s %v", prefix, err)
+	gorillalog.Warn(r.Message)
+	return r
+}
+
 // Install determines if action needs to be taken on a item and then
 // calls the appropriate function to install or uninstall
 func Install(item catalog.Item, installerType, urlPackages, cachePath string, checkOnly bool) string {
@@ -589,14 +647,8 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 	}
 
 	// Check only work that is needed, before preparing files or running hooks.
-	app, err := blockingApp(item.BlockingApps)
-	if err != nil {
-		return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "blocking_app_check_failed", Message: fmt.Sprintf("Unable to check blocking apps: %v", err)}
-	}
-	if app != "" {
-		msg := fmt.Sprintf("Skipping %s of %q this run because %q is running", installerType, item.DisplayName, app)
-		gorillalog.Info(msg)
-		return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeSkipped, ErrorCode: CodeBlockingAppRunning, Message: msg}
+	if err := checkBlockingApps(item.BlockingApps); err != nil {
+		return result.actionError(err)
 	}
 
 	// Install or uninstall the item
@@ -615,9 +667,18 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 				if err != nil {
 					return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: "download_failed", Message: err.Error()}
 				}
+			} else if item.PreScript != "" && len(item.BlockingApps) > 0 {
+				// Finish the single-file download before an inline hook can change the machine.
+				primary, err = downloadInstaller(item, urlPackages+item.Installer.Location, cachePath)
+				if err != nil {
+					return result.actionError(err)
+				}
 			}
 			// Run PreInstall_Script if needed
 			if item.PreScript != "" || item.PreScriptFile != nil {
+				if err := checkBlockingApps(item.BlockingApps); err != nil {
+					return result.actionError(err)
+				}
 				gorillalog.Info("Running Pre-Install script for", item.DisplayName)
 				preScriptSuccess, err := preinstallScript(item, cachePath)
 				if !preScriptSuccess {
@@ -642,8 +703,7 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 				_, err = installItemFunc(item, urlPackages+item.Installer.Location, cachePath)
 			}
 			if err = result.handleMSIExit(item.Installer.Type, err); err != nil {
-				gorillalog.Warn("Installation error:", err)
-				return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: resultErrorCode(err, "installer_failed"), Message: fmt.Sprintf("Installation error: %v", err)}
+				return result.actionError(err)
 			}
 
 			// Run PostInstall_Script if needed
@@ -678,8 +738,7 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 				_, err = uninstallItemFunc(item, urlPackages+item.Uninstaller.Location, cachePath)
 			}
 			if err = result.handleMSIExit(item.Uninstaller.Type, err); err != nil {
-				gorillalog.Warn("Uninstallation error:", err)
-				return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeFailed, ErrorCode: resultErrorCode(err, "uninstaller_failed"), Message: fmt.Sprintf("Uninstallation error: %v", err)}
+				return result.actionError(err)
 			}
 		}
 	} else {

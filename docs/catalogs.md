@@ -48,11 +48,15 @@ install, update or removal while either process is running. Use executable
 names without paths. Matching ignores case and the optional `.exe` suffix.
 
 After the status check shows work is needed, Gorilla checks all Windows
-sessions before downloading installer files or running install hooks. It
-leaves running apps alone, logs the item and matching process at INFO level,
-and reports `skipped` with code `blocking_app_running`. CheckOnly also
-reports the skip. An install that needs a blocked dependency is skipped too.
-Other items continue normally.
+sessions before downloading files. It checks again after preparation,
+before a preinstall script and before launching the installer or uninstaller.
+These checks leave running apps alone and cannot prevent an app from
+starting after the last check.
+
+Gorilla logs the item and matching process at INFO level and reports
+`skipped` with code `blocking_app_running`. CheckOnly also reports the skip.
+An install that needs a blocked dependency is skipped too. Other items
+continue normally.
 
 Gorilla checks again on the next managed run if the item is still assigned.
 Retry a one-time App Catalog removal after closing the blocking app.

@@ -10,6 +10,7 @@ using Gorilla.UI.Core.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Windows.UI.ViewManagement;
 using AppCatalog = Gorilla.UI.Client.AppCatalog;
 
 namespace Gorilla.UI.App.Views;
@@ -17,6 +18,7 @@ namespace Gorilla.UI.App.Views;
 public sealed partial class HomePage : Page
 {
     private readonly AppCatalogSession _session;
+    private readonly UISettings _uiSettings = new();
     private bool _isObservingPageState;
 
     public HomeViewModel ViewModel { get; }
@@ -42,7 +44,7 @@ public sealed partial class HomePage : Page
         }
 
         UpdateEmptyStates();
-        UpdateCardWidths(CatalogItems.ActualWidth);
+        UpdateCardLayout(CatalogItems.ActualWidth);
         await RestoreNavigationFocusAsync();
     }
 
@@ -58,6 +60,7 @@ public sealed partial class HomePage : Page
             return;
         }
 
+        _uiSettings.TextScaleFactorChanged += TextScaleFactorChanged;
         ViewModel.PropertyChanged += ViewModel_PropertyChanged;
         ViewModel.Items.CollectionChanged += Items_CollectionChanged;
         _isObservingPageState = true;
@@ -70,6 +73,7 @@ public sealed partial class HomePage : Page
             return;
         }
 
+        _uiSettings.TextScaleFactorChanged -= TextScaleFactorChanged;
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         ViewModel.Items.CollectionChanged -= Items_CollectionChanged;
         _isObservingPageState = false;
@@ -164,18 +168,28 @@ public sealed partial class HomePage : Page
 
     private void CatalogItems_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        UpdateCardWidths(e.NewSize.Width);
+        UpdateCardLayout(e.NewSize.Width);
     }
 
-    private void UpdateCardWidths(double availableWidth)
+    private void TextScaleFactorChanged(UISettings sender, object args)
+    {
+        DispatcherQueue.TryEnqueue(() => UpdateCardLayout(CatalogItems.ActualWidth));
+    }
+
+    private void UpdateCardLayout(double availableWidth)
     {
         if (availableWidth <= 0 || CatalogItems.ItemsPanelRoot is not ItemsWrapGrid panel)
         {
             return;
         }
 
-        const double minimumCardWidth = 300;
-        const double maximumCardWidth = 340;
+        // ItemsWrapGrid needs a uniform slot, even when its first item has a short name.
+        // Scale the text area independently of display DPI. Padding, icon and margins stay fixed.
+        var scale = _uiSettings.TextScaleFactor;
+        const double fixedWidth = 120; // 10 margin + 30 border/padding + 64 icon + 16 gap
+        var minimumCardWidth = fixedWidth + 180 * scale;
+        var maximumCardWidth = fixedWidth + 220 * scale;
+        panel.ItemHeight = Math.Ceiling(176 * scale) + 10; // include the bottom margin
         var columns = Math.Max(1, (int)Math.Floor(availableWidth / minimumCardWidth));
         panel.ItemWidth = Math.Max(1, Math.Min(maximumCardWidth, availableWidth / columns));
     }

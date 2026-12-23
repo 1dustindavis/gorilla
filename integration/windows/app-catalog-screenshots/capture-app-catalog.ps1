@@ -5,6 +5,7 @@ param(
     [int]$WindowHeight = 800,
     [string]$EnvironmentName = "baseline",
     [int]$ExpectedDpi = 0,
+    [ValidateSet(100, 175, 200)][int]$TextSize,
     [switch]$Compact
 )
 
@@ -414,6 +415,40 @@ function Save-WindowScreenshot {
     }
 }
 
+function Save-VersionLayout {
+    param($Root, [string]$View)
+
+    # Exercise the same view at both widths before leaving the page.
+    foreach ($WindowWidth in 800, 1280) {
+        Set-CanonicalWindow -Handle $windowHandle
+        Save-WindowScreenshot -Handle $windowHandle -Name "$View-$WindowWidth.png"
+        if ($View -eq "catalog") {
+            $item = Wait-ForElementById $Root "SevenZip"
+            $card = (Wait-ForElementById $item "CatalogCard").Current.BoundingRectangle
+            $name = (Wait-ForElementById $item "CatalogDisplayName").Current.BoundingRectangle
+            $version = (Wait-ForElementById $item "CatalogVersion").Current.BoundingRectangle
+            $action = (Wait-ForElementById $item "PrimaryActionButton").Current.BoundingRectangle
+            # Use the single-line version as a scale-independent reference for the wrapped title.
+            if (-not $item.Current.HasKeyboardFocus -or $name.Height -lt 1.5 * $version.Height) {
+                throw "Expected a focused, two-line card at $TextSize%: name=$name version=$version focus=$($item.Current.HasKeyboardFocus)"
+            }
+            # At 96 DPI, verify the app received the requested text size before accepting screenshots.
+            if ($card.Height -lt 176 * $TextSize / 100 - 1 -or $version.IsEmpty -or
+                $version.Bottom -gt $action.Top -or $action.Bottom -gt $card.Bottom) {
+                throw "Invalid card layout at $TextSize%: card=$card version=$version action=$action"
+            }
+        } else {
+            foreach ($id in "DetailsAvailableVersion", "DetailsInstalledVersion") {
+                $label = (Wait-ForElementById $Root "${id}Label").Current.BoundingRectangle
+                $value = (Wait-ForElementById $Root $id).Current.BoundingRectangle
+                if ($value.IsEmpty -or $label.IsEmpty -or $value.Left -le $label.Right) {
+                    throw "Overlapping or missing $id at $TextSize%: label=$label value=$value"
+                }
+            }
+        }
+    }
+}
+
 function Write-AutomationTree {
     param(
         [Parameter(Mandatory)][System.Windows.Automation.AutomationElement]$Root,
@@ -454,6 +489,12 @@ $failureHash = (Get-FileHash -LiteralPath $failurePath -Algorithm SHA256).Hash.T
     Replace("__NOOP_HASH__", $noopHash).
     Replace("__FAILURE_HASH__", $failureHash) |
     Set-Content -LiteralPath $catalogPath -NoNewline
+
+if ($TextSize) {
+    # The existing update fixture has both installed and available versions.
+    (Get-Content -LiteralPath $catalogPath -Raw).Replace("display_name: 7-Zip", "display_name: 7-Zip Desktop File Archive Manager Pro") |
+        Set-Content -LiteralPath $catalogPath -NoNewline
+}
 
 # Match the localhost fixture-serving pattern used by the Windows release/UI integration harnesses.
 @'
@@ -543,6 +584,16 @@ debug: true
     [void](Wait-ForElementById -Root $root -AutomationId "Audacity")
 
     Set-SearchText -Root $root -Text ""
+    if ($TextSize) {
+        # Tab into the first card so WinUI displays the keyboard focus indicator.
+        (Wait-ForElementById $root "CatalogSearchBox").SetFocus()
+        [System.Windows.Forms.SendKeys]::SendWait("{TAB}")
+        Save-VersionLayout -Root $root -View "catalog"
+        $details = Open-DetailsWithRetry -Root $root -ItemName "SevenZip"
+        [void](Wait-ForElementById $details "DetailsInstalledVersion")
+        Save-VersionLayout -Root $details -View "details"
+        return
+    }
     Save-WindowScreenshot -Handle $windowHandle -Name "catalog-default.png"
 
     if (-not $Compact) {

@@ -32,6 +32,8 @@ To reproduce the upgrade locally, add `GORILLA_PREVIOUS_MSIX=<path>` to `make ve
 
 `make ui-lint` and `make ui-test` remain useful focused portable commands. `make ui-e2e-test` reuses existing source Windows builds when appropriate.
 
+The App Catalog screenshots workflow also captures a long-name update card and both Details versions at Windows text sizes of 100%, 175% and 200%, with display scaling held at 100%. Compare the 800 and 1280 pixel windows in the `text-*` artifact directories. Check that the focused card shows its name, status, version and actions without clipping, and that both version values remain separate from their labels.
+
 The Windows UI harness retains screenshots, automation trees, TRX output, client/service logs, and process/service metadata where appropriate. Source UI tests and installed-product tests intentionally reuse the same behavioral infrastructure rather than maintaining parallel UI frameworks.
 
 Stage 7 presentation coverage is deliberately focused: representative Catalog and Details/failure surfaces are validated under baseline/light, 150% scaling, dark app mode, and one high-contrast configuration. This is not an exhaustive DPI/theme/resize matrix.

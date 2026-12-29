@@ -141,7 +141,8 @@ build: .pre-build
 	trap 'rm -f "$$resource"' EXIT; \
 	version='$(VERSION_NO_PREFIX)'; \
 	case "$$version" in [0-9]*.[0-9]*.[0-9]*) ;; *) version="0.0.0-$$version" ;; esac; \
-	go run $(GOVERSIONINFO) -64=true -arm=false -o "$$resource" \
+	GOOS="$$(go env GOHOSTOS)" GOARCH="$$(go env GOHOSTARCH)" \
+		go run $(GOVERSIONINFO) -64=true -arm=false -o "$$resource" \
 		-propagate-ver-strings -file-version "$$version" -product-version "$$version" cmd/gorilla/versioninfo.json; \
 	GOOS=windows GOARCH=amd64 go build -o build/${APP_NAME}.exe -ldflags ${BUILD_VERSION} ./cmd/gorilla
 

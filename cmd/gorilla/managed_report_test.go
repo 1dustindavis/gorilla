@@ -63,6 +63,42 @@ func TestManagedRunReportsUnresolvedItemsWithoutChangingExitStatus(t *testing.T)
 	}
 }
 
+func TestCheckOnlyKeepsDiagnosticsOutOfReport(t *testing.T) {
+	withManagedExecutionHooks(t)
+	cfg := config.Configuration{Manifest: "baseline", CachePath: t.TempDir(), AppDataPath: t.TempDir(), CheckOnly: true, Debug: true, Verbose: true}
+	t.Cleanup(gorillalog.Close)
+	manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
+		return []manifest.Item{{Installs: []string{"missing"}}}, nil, nil
+	}
+	diagnostics, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer diagnostics.Close()
+	oldStderr := os.Stderr
+	os.Stderr = diagnostics
+	defer func() { os.Stderr = oldStderr }()
+	stdout := captureStdout(t, func() {
+		if _, err := managedRun(cfg); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var got report.Report
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("invalid preview: %v: %s", err, stdout)
+	}
+	if !got.CheckOnly || len(got.Results) != 1 || got.Results[0].ErrorCode != "invalid_catalog_item" {
+		t.Fatalf("unexpected preview: %+v", got)
+	}
+	stderr, err := os.ReadFile(diagnostics.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(stderr), "Managed install failed:") || !strings.Contains(string(stderr), "Processing manifest...") {
+		t.Fatalf("missing diagnostics on stderr: %s", stderr)
+	}
+}
+
 func TestManagedReportRepositoryInputs(t *testing.T) {
 	withManagedExecutionHooks(t)
 	manifestGetFunc = manifest.GetWithTrace

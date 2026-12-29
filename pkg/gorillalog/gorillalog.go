@@ -12,7 +12,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/config"
 )
 
-var summaryMode atomic.Bool
+var jsonOutput atomic.Bool
 
 var (
 	// Define these config variables at the package scope
@@ -46,7 +46,7 @@ func NewLog(cfg config.Configuration) error {
 	defer logMu.Unlock()
 
 	// Store the verbosity for later use
-	summaryMode.Store(cfg.RunSummary)
+	jsonOutput.Store(cfg.RunSummary || cfg.CheckOnly)
 	debug = cfg.Debug
 	verbose = cfg.Verbose
 	checkonly = cfg.CheckOnly
@@ -104,9 +104,9 @@ func closeLogLocked() {
 	logPath = ""
 }
 
-// Reserve stdout for the machine-readable summary when explicitly requested.
+// Keep diagnostics separate from preview reports and run summaries.
 func consoleOutput() *os.File {
-	if summaryMode.Load() {
+	if jsonOutput.Load() {
 		return os.Stderr
 	}
 	return os.Stdout

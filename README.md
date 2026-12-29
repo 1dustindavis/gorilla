@@ -21,8 +21,6 @@ Building from source requires the [Go tools](https://golang.org/doc/install).
 
 After cloning this repo, just run `make build`. A new Windows amd64 client binary will be created in `build/`.
 
-`make build` uses a pinned `goversioninfo` build tool to embed Windows file and product properties. For example, `make build VERSION=v2.31.19` sets the numeric versions to `2.31.19.0`. Without a reachable version tag, the numeric version defaults to `0.0.0.0` and the text includes the commit ID. A direct `go build` skips resource generation.
-
 ## Contributing
 
 Pull requests are welcome. Validate changes with:

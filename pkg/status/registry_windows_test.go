@@ -63,3 +63,58 @@ func TestGetUninstallKeysUsesFullPathsForDuplicateDisplayNames(t *testing.T) {
 		t.Fatalf("duplicate display names produced %+v", got)
 	}
 }
+
+func TestUninstallKeyMissingAndEmptyValues(t *testing.T) {
+	base := fmt.Sprintf(`Software\GorillaTests\Registry-%d`, time.Now().UnixNano())
+	previous := RegistryItems
+	t.Cleanup(func() {
+		RegistryItems = previous
+		registry.DeleteKey(registry.CURRENT_USER, base)
+	})
+	write := func(name, omit, version string) {
+		t.Helper()
+		path := base + `\` + name
+		key, _, err := registry.CreateKey(registry.CURRENT_USER, path, registry.ALL_ACCESS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer key.Close()
+		t.Cleanup(func() { registry.DeleteKey(registry.CURRENT_USER, path) })
+		for field, value := range map[string]string{
+			"DisplayName":     "Example",
+			"DisplayVersion":  version,
+			"UninstallString": "remove.exe",
+		} {
+			if field != omit {
+				if err := key.SetStringValue(field, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	load := func(count int) {
+		t.Helper()
+		items, err := getUninstallKeysFrom(registry.CURRENT_USER, []string{base})
+		if err != nil || len(items) != count {
+			t.Fatalf("expected %d eligible keys, got %+v, %v", count, items, err)
+		}
+		RegistryItems = items
+	}
+
+	write("Valid", "", "2.0")
+	write("NoName", "DisplayName", "1.0")
+	write("NoVersion", "DisplayVersion", "")
+	write("NoUninstaller", "UninstallString", "1.0")
+	load(1)
+	if needed, err := CheckStatus(registryTestItem(), "install", ""); err != nil || needed {
+		t.Fatalf("incomplete keys changed detection: needed=%v err=%v", needed, err)
+	}
+
+	write("EmptyVersion", "", "")
+	load(2)
+	for _, action := range []string{"install", "update", "uninstall"} {
+		if needed, err := CheckStatus(registryTestItem(), action, ""); err == nil || needed {
+			t.Fatalf("%s with empty version: needed=%v err=%v", action, needed, err)
+		}
+	}
+}

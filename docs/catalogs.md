@@ -137,11 +137,36 @@ check:
     version: 1.2.3
 ```
 
-`name` is a case-sensitive substring of `DisplayName` under the Windows uninstall registry keys. `version` is the minimum acceptable `DisplayVersion`.
+`name` is a case-sensitive substring of `DisplayName`. Set `check.registry.version` to the minimum acceptable `DisplayVersion`. Gorilla searches the 64-bit and 32-bit machine uninstall keys under `HKLM`. It skips entries missing any of `DisplayName`, `DisplayVersion` or `UninstallString`. An **empty** or unparseable version on a matching entry fails managed detection, even for removal.
 
-If several entries match, managed installs and updates proceed only when every matching version is below the minimum. If all meet the minimum, the item is already current. Mixed results or an invalid version fail detection. Removal requires a unique match, even when all versions are identical. These failures appear as `detection_failed` in the report and in CheckOnly. Use a more specific name or a different check to distinguish side-by-side installations.
+Older clients could act on whichever entry they found first. Gorilla now checks every matching entry.
 
-App Catalog shows an unknown state for multiple matches because it cannot identify one installed version.
+| Matching entries | Managed install | Managed update | Managed removal |
+| --- | --- | --- | --- |
+| None | Install | No action | No action |
+| All below the minimum | Install | Update | Remove |
+| All at or above the minimum | No action | No action | Remove |
+| Some below, some at or above | Fail detection | Fail detection | Remove |
+| Any invalid version | Fail detection | Fail detection | Fail detection |
+
+For removal, one or more valid matches establish presence. Gorilla runs the configured uninstaller once. It never runs the matched registry commands or chooses a target by version. [MSI removal](#msi-removal) still requires exactly one installed machine-wide product when using a product or upgrade code.
+
+App Catalog continues to show `Unknown` for multiple matches and withholds install and remove actions, even when all versions agree.
+
+#### Review existing registry checks
+
+1. Preview affected assignments on representative Windows devices with `gorilla -C -d 2> registry.log`. Debug output lists matching names, versions and key paths in key order, including successful checks. Look for overlapping names, old installations and duplicate entries across architectures. Test optional items separately in App Catalog.
+2. Check the JSON `Results` for `detection_failed` and dependent installs with `dependency_failed`. An item can fail even when the command exits successfully. Review managed removals too, especially if [empty file lists](#status-checks) previously hid a registry check.
+3. Use a narrower name if it uniquely identifies the app. For example, `Google Chrome` also matches `Google Chrome Beta`. To manage only Stable at the default 64-bit location, replace the registry check with the file check below after verifying the path and numeric file version. Use a [script](#script) for a custom check when needed.
+
+```yaml
+check:
+  file:
+    - path: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+      version: "145.0.7632.76"
+```
+
+For generated catalogs, edit the active `packages-info/` records for each catalog and architecture. Update any AutoPkg `GORILLA_PKGINFO` overrides for future imports. Same-version imports preserve existing records. Run [`gorilla admin build`](repo-admin-tools.md#build-catalogs), inspect the generated checks and preview the staged catalog before publishing. Unaffected items need no migration.
 
 ### AppX/MSIX
 

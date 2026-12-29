@@ -112,6 +112,9 @@ func consoleOutput() *os.File {
 	return os.Stdout
 }
 
+// DebugEnabled lets callers skip expensive diagnostic work during normal runs.
+func DebugEnabled() bool { return debug }
+
 // Debug logs a string as DEBUG
 // We write to disk if debug is true
 func Debug(logStrings ...interface{}) {

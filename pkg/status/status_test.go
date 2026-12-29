@@ -14,8 +14,7 @@ import (
 
 var (
 	// store original data to restore after each test
-	origExec          = execCommand
-	origRegistryItems = RegistryItems
+	origExec = execCommand
 
 	// Temp directory for logging
 	logTmp, _ = os.MkdirTemp("", "gorilla-status_test")
@@ -237,76 +236,30 @@ func TestHelperProcessAppx(t *testing.T) {
 	os.Exit(0)
 }
 
-// TestCheckRegistry validates that the registry entries are checked properly
 func TestCheckRegistry(t *testing.T) {
-	// Override execCommand with our fake version
+	previous := RegistryItems
+	t.Cleanup(func() { RegistryItems = previous })
 	RegistryItems = fakeRegistryItems
-	defer func() {
-		RegistryItems = origRegistryItems
-	}()
-
-	// install
-
-	// Run CheckStatus with `registryCheckItem` as an `install`
-	// We expect no action needed; Only error if action needed is true
-	actionNeeded, _ := CheckStatus(registryCheckItem, "install", "")
-	if actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected CheckStatus to return false", actionNeeded)
+	for _, tc := range []struct {
+		item   catalog.Item
+		action string
+		needed bool
+	}{
+		{registryCheckItem, "install", false},
+		{registryCheckItemNotInstalled, "install", true},
+		{registryCheckItemOutdated, "install", true},
+		{registryCheckItem, "uninstall", true},
+		{registryCheckItemNotInstalled, "uninstall", false},
+		{registryCheckItemOutdated, "uninstall", true},
+		{registryCheckItem, "update", false},
+		{registryCheckItemNotInstalled, "update", false},
+		{registryCheckItemOutdated, "update", true},
+	} {
+		got, err := CheckStatus(tc.item, tc.action, "")
+		if err != nil || got != tc.needed {
+			t.Errorf("%s %q: got action=%v err=%v, want action=%v", tc.action, tc.item.Check.Registry.Name, got, err, tc.needed)
+		}
 	}
-
-	// Run CheckStatus with `registryCheckItemNotInstalled` as an `install`
-	// We expect action is needed; Only error if action needed is false
-	actionNeeded, _ = CheckStatus(registryCheckItemNotInstalled, "install", "")
-	if !actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected CheckStatus to return true", actionNeeded)
-	}
-
-	// Run CheckStatus with `registryCheckItemOutdated` as an `install`
-	// We expect action is needed; Only error if action needed is false
-	actionNeeded, _ = CheckStatus(registryCheckItemOutdated, "install", "")
-	if !actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected CheckStatus to return true", actionNeeded)
-	}
-
-	// uninstall
-
-	// Run CheckStatus with `registryCheckItem` as an `uninstall`
-	// We expect action is needed; Only error if action needed is false
-	actionNeeded, _ = CheckStatus(registryCheckItem, "uninstall", "")
-	if !actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected CheckStatus to return true", actionNeeded)
-	}
-
-	// Run CheckStatus with `registryCheckItemNotInstalled` as an `uninstall`
-	// We expect no action needed; Only error if action needed is true
-	actionNeeded, _ = CheckStatus(registryCheckItemNotInstalled, "uninstall", "")
-	if actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected CheckStatus to return false", actionNeeded)
-	}
-
-	// update
-
-	// Run CheckStatus with `registryCheckItem` as an `update`
-	// We expect no action needed; Only error if action needed is true
-	actionNeeded, _ = CheckStatus(registryCheckItem, "update", "")
-	if actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected CheckStatus to return false", actionNeeded)
-	}
-
-	// Run CheckStatus with `registryCheckItemNotInstalled` as an `update`
-	// We expect no action needed; Only error if action needed is true
-	actionNeeded, _ = CheckStatus(registryCheckItemNotInstalled, "update", "")
-	if actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected CheckStatus to return false", actionNeeded)
-	}
-
-	// Run CheckStatus with `registryCheckItemOutdated` as an `update`
-	// We expect action is needed; Only error if action needed is false
-	actionNeeded, _ = CheckStatus(registryCheckItemOutdated, "update", "")
-	if !actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected CheckStatus to return true", actionNeeded)
-	}
-
 }
 
 // TestCheckAppx validates AppX/MSIX package status checks across install/update/uninstall types

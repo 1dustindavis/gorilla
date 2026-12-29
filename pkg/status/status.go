@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
@@ -369,6 +370,16 @@ func observeRegistry(catalogItem catalog.Item, installType string, conservativeR
 			matches = append(matches, item)
 		}
 	}
+	if gorillalog.DebugEnabled() {
+		// Full uninstall key paths are unique, even for identical names.
+		slices.SortFunc(matches, func(a, b RegistryApplication) int {
+			return strings.Compare(a.Key, b.Key)
+		})
+		gorillalog.Debug(fmt.Sprintf("Registry check %q: minimum %q, matches=%d", checkReg.Name, checkReg.Version, len(matches)))
+		for _, match := range matches {
+			gorillalog.Debug(fmt.Sprintf("Registry match: name=%q version=%q key=%q", match.Name, match.Version, match.Key))
+		}
+	}
 	if len(matches) == 0 {
 		actionNeeded := installType == "install"
 		return observation(Absent, "", "", actionNeeded), nil
@@ -403,12 +414,9 @@ func observeRegistry(catalogItem catalog.Item, installType string, conservativeR
 	return observation(state, installedVersion, "", actionNeeded), nil
 }
 
-// multipleRegistryAction accepts a unanimous minimum-version decision without
-// picking an installed version. Removal requires a unique match.
+// Install and update require agreement on the minimum version. For removal
+// the check establishes presence and the configured uninstaller selects the target.
 func multipleRegistryAction(matches []RegistryApplication, wanted *version.Version, action string) (bool, error) {
-	if action == "uninstall" {
-		return false, fmt.Errorf("multiple matches for removal")
-	}
 	var outdated, current bool
 	for _, match := range matches {
 		v, err := version.NewVersion(match.Version)
@@ -420,6 +428,9 @@ func multipleRegistryAction(matches []RegistryApplication, wanted *version.Versi
 		} else {
 			current = true
 		}
+	}
+	if action == "uninstall" {
+		return true, nil
 	}
 	if outdated && current {
 		return false, fmt.Errorf("multiple matches disagree on the required version")

@@ -20,6 +20,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/installer"
 	"github.com/1dustindavis/gorilla/pkg/manifest"
 	"github.com/1dustindavis/gorilla/pkg/report"
+	"github.com/1dustindavis/gorilla/pkg/status"
 )
 
 func TestManagedRunReportsUnresolvedItemsWithoutChangingExitStatus(t *testing.T) {
@@ -68,7 +69,24 @@ func TestCheckOnlyKeepsDiagnosticsOutOfReport(t *testing.T) {
 	cfg := config.Configuration{Manifest: "baseline", CachePath: t.TempDir(), AppDataPath: t.TempDir(), CheckOnly: true, Debug: true, Verbose: true}
 	t.Cleanup(gorillalog.Close)
 	manifestGetFunc = func(config.Configuration, *manifest.Trace) ([]manifest.Item, []string, error) {
-		return []manifest.Item{{Installs: []string{"missing"}}}, nil, nil
+		return []manifest.Item{{Installs: []string{"App", "Tools"}}}, nil, nil
+	}
+	previous := status.RegistryItems
+	t.Cleanup(func() { status.RegistryItems = previous })
+	status.RegistryItems = map[string]status.RegistryApplication{
+		"a": {Key: "a", Name: "Runtime", Version: "1.0"},
+		"b": {Key: "b", Name: "Runtime", Version: "1.5"},
+		"c": {Key: "c", Name: "Runtime Helper", Version: "2.0"},
+		"z": {Key: "z", Name: "Tools", Version: "3.0"},
+		"y": {Key: "y", Name: "Tools", Version: "2.0"},
+	}
+	catalogGetFunc = func(config.Configuration) (map[int]map[string]catalog.Item, error) {
+		setup := catalog.InstallerItem{Type: "msi", Location: "example.msi"}
+		return map[int]map[string]catalog.Item{0: {
+			"App":     {Installer: setup, Dependencies: []string{"Runtime"}},
+			"Runtime": {Installer: setup, Check: catalog.InstallCheck{Registry: catalog.RegCheck{Name: "Runtime", Version: "2.0"}}},
+			"Tools":   {Installer: setup, Check: catalog.InstallCheck{Registry: catalog.RegCheck{Name: "Tools", Version: "2.0"}}},
+		}}, nil
 	}
 	diagnostics, err := os.CreateTemp(t.TempDir(), "stderr")
 	if err != nil {
@@ -87,15 +105,35 @@ func TestCheckOnlyKeepsDiagnosticsOutOfReport(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
 		t.Fatalf("invalid preview: %v: %s", err, stdout)
 	}
-	if !got.CheckOnly || len(got.Results) != 1 || got.Results[0].ErrorCode != "invalid_catalog_item" {
+	want := []report.ItemResult{
+		{ItemName: "Runtime", Action: "install", Outcome: installer.OutcomeFailed, ErrorCode: "detection_failed"},
+		{ItemName: "App", Action: "install", Outcome: installer.OutcomeFailed, ErrorCode: "dependency_failed"},
+		{ItemName: "Tools", Action: "install", Outcome: installer.OutcomeAlreadyCurrent},
+	}
+	if !got.CheckOnly || !reflect.DeepEqual(got.Results, want) {
 		t.Fatalf("unexpected preview: %+v", got)
 	}
 	stderr, err := os.ReadFile(diagnostics.Name())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(stderr), "Managed install failed:") || !strings.Contains(string(stderr), "Processing manifest...") {
-		t.Fatalf("missing diagnostics on stderr: %s", stderr)
+	remaining := string(stderr)
+	for _, line := range []string{
+		"Processing manifest...",
+		`Registry check "Runtime": minimum "2.0", matches=3`,
+		`Registry match: name="Runtime" version="1.0" key="a"`,
+		`Registry match: name="Runtime" version="1.5" key="b"`,
+		`Registry match: name="Runtime Helper" version="2.0" key="c"`,
+		`Registry check "Tools": minimum "2.0", matches=2`,
+		`Registry match: name="Tools" version="2.0" key="y"`,
+		`Registry match: name="Tools" version="3.0" key="z"`,
+		"Managed install failed:",
+	} {
+		_, after, found := strings.Cut(remaining, line)
+		if !found {
+			t.Fatalf("missing or out-of-order diagnostic %q on stderr: %s", line, stderr)
+		}
+		remaining = after
 	}
 }
 

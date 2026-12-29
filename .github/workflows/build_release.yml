@@ -312,22 +312,13 @@ jobs:
 
         Write-Host "Set manifest Identity Version to $Env:MSIX_VERSION"
 
-    - name: Build
-      working-directory: ./cmd/gorilla
-      run: |
-        go build -v -ldflags="`
-          -X github.com/1dustindavis/gorilla/pkg/version.appName=gorilla`
-          -X github.com/1dustindavis/gorilla/pkg/version.version=${{ env.RELEASE_TAG }}`
-          -X github.com/1dustindavis/gorilla/pkg/version.branch=${{ env.CURRENT_BRANCH }}`
-          -X github.com/1dustindavis/gorilla/pkg/version.buildDate=$(Get-Date -format s)`
-          -X github.com/1dustindavis/gorilla/pkg/version.revision=${{ env.REVISION }}`
-          -X github.com/1dustindavis/gorilla/pkg/version.goVersion=${{ env.GO_VERSION }}"`
-
-    - name: Collect versioned gorilla.exe
+    - name: Build and check Windows version properties
       shell: pwsh
       run: |
-        New-Item -ItemType Directory -Force -Path build | Out-Null
-        Copy-Item ./cmd/gorilla/gorilla.exe "./build/$Env:RELEASE_EXE_NAME" -Force
+        make build VERSION="$env:RELEASE_TAG" BRANCH="$env:CURRENT_BRANCH" GOVERSION="$env:GO_VERSION"
+        if ($LASTEXITCODE -ne 0) { throw "Windows build failed" }
+        ./integration/windows/check-version-info.ps1 -Path ./build/gorilla.exe -Tag $env:RELEASE_TAG
+        Copy-Item ./build/gorilla.exe "./build/$Env:RELEASE_EXE_NAME" -Force
 
     - name: Cross-build and validate Darwin/Linux admin binaries
       shell: pwsh

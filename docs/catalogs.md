@@ -157,7 +157,7 @@ App Catalog continues to show `Unknown` for multiple matches and withholds insta
 
 1. Preview affected assignments on representative Windows devices with `gorilla -C -d 2> registry.log`. Debug output lists matching names, versions and key paths in key order, including successful checks. Look for overlapping names, old installations and duplicate entries across architectures. Test optional items separately in App Catalog.
 2. Check the JSON `Results` for `detection_failed` and dependent installs with `dependency_failed`. An item can fail even when the command exits successfully. Review managed removals too, especially if [empty file lists](#status-checks) previously hid a registry check.
-3. Use a narrower name if it uniquely identifies the app. For example, `Google Chrome` also matches `Google Chrome Beta`. To manage only Stable at the default 64-bit location, replace the registry check with the file check below after verifying the path and numeric file version. Use a [script](#script) for a custom check when needed.
+3. Use a narrower name if it uniquely identifies the app. For example, `Google Chrome` also matches `Google Chrome Beta`. To manage only Stable at the default 64-bit location, replace the registry check with the file check below after verifying the path and numeric file version. Older installations can remain under `Program Files (x86)` after upgrades. Use a [script](#script) if the location varies across machines.
 
 ```yaml
 check:

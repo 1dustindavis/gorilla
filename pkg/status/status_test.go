@@ -27,7 +27,7 @@ var (
 		AppDataPath: logTmp,
 	}
 
-	// fakeRegistryItems provides fake items for testing checkRegistry
+	// fakeRegistryItems provides fake items for testing CheckStatus
 	fakeRegistryItems = map[string]RegistryApplication{
 		`registryCheckItem`: {
 			Name:    `Registry Check Item`,
@@ -247,64 +247,64 @@ func TestCheckRegistry(t *testing.T) {
 
 	// install
 
-	// Run checkRegistry with `registryCheckItem` as an `install`
+	// Run CheckStatus with `registryCheckItem` as an `install`
 	// We expect no action needed; Only error if action needed is true
-	actionNeeded, _ := checkRegistry(registryCheckItem, "install")
+	actionNeeded, _ := CheckStatus(registryCheckItem, "install", "")
 	if actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected checkRegistry to return false", actionNeeded)
+		t.Errorf("actionNeeded: %v; Expected CheckStatus to return false", actionNeeded)
 	}
 
-	// Run checkRegistry with `registryCheckItemNotInstalled` as an `install`
+	// Run CheckStatus with `registryCheckItemNotInstalled` as an `install`
 	// We expect action is needed; Only error if action needed is false
-	actionNeeded, _ = checkRegistry(registryCheckItemNotInstalled, "install")
+	actionNeeded, _ = CheckStatus(registryCheckItemNotInstalled, "install", "")
 	if !actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected checkRegistry to return true", actionNeeded)
+		t.Errorf("actionNeeded: %v; Expected CheckStatus to return true", actionNeeded)
 	}
 
-	// Run checkRegistry with `registryCheckItemOutdated` as an `install`
+	// Run CheckStatus with `registryCheckItemOutdated` as an `install`
 	// We expect action is needed; Only error if action needed is false
-	actionNeeded, _ = checkRegistry(registryCheckItemOutdated, "install")
+	actionNeeded, _ = CheckStatus(registryCheckItemOutdated, "install", "")
 	if !actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected checkRegistry to return true", actionNeeded)
+		t.Errorf("actionNeeded: %v; Expected CheckStatus to return true", actionNeeded)
 	}
 
 	// uninstall
 
-	// Run checkRegistry with `registryCheckItem` as an `uninstall`
+	// Run CheckStatus with `registryCheckItem` as an `uninstall`
 	// We expect action is needed; Only error if action needed is false
-	actionNeeded, _ = checkRegistry(registryCheckItem, "uninstall")
+	actionNeeded, _ = CheckStatus(registryCheckItem, "uninstall", "")
 	if !actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected checkRegistry to return true", actionNeeded)
+		t.Errorf("actionNeeded: %v; Expected CheckStatus to return true", actionNeeded)
 	}
 
-	// Run checkRegistry with `registryCheckItemNotInstalled` as an `uninstall`
+	// Run CheckStatus with `registryCheckItemNotInstalled` as an `uninstall`
 	// We expect no action needed; Only error if action needed is true
-	actionNeeded, _ = checkRegistry(registryCheckItemNotInstalled, "uninstall")
+	actionNeeded, _ = CheckStatus(registryCheckItemNotInstalled, "uninstall", "")
 	if actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected checkRegistry to return false", actionNeeded)
+		t.Errorf("actionNeeded: %v; Expected CheckStatus to return false", actionNeeded)
 	}
 
 	// update
 
-	// Run checkRegistry with `registryCheckItem` as an `update`
+	// Run CheckStatus with `registryCheckItem` as an `update`
 	// We expect no action needed; Only error if action needed is true
-	actionNeeded, _ = checkRegistry(registryCheckItem, "update")
+	actionNeeded, _ = CheckStatus(registryCheckItem, "update", "")
 	if actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected checkRegistry to return false", actionNeeded)
+		t.Errorf("actionNeeded: %v; Expected CheckStatus to return false", actionNeeded)
 	}
 
-	// Run checkRegistry with `registryCheckItemNotInstalled` as an `update`
+	// Run CheckStatus with `registryCheckItemNotInstalled` as an `update`
 	// We expect no action needed; Only error if action needed is true
-	actionNeeded, _ = checkRegistry(registryCheckItemNotInstalled, "update")
+	actionNeeded, _ = CheckStatus(registryCheckItemNotInstalled, "update", "")
 	if actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected checkRegistry to return false", actionNeeded)
+		t.Errorf("actionNeeded: %v; Expected CheckStatus to return false", actionNeeded)
 	}
 
-	// Run checkRegistry with `registryCheckItemOutdated` as an `update`
+	// Run CheckStatus with `registryCheckItemOutdated` as an `update`
 	// We expect action is needed; Only error if action needed is false
-	actionNeeded, _ = checkRegistry(registryCheckItemOutdated, "update")
+	actionNeeded, _ = CheckStatus(registryCheckItemOutdated, "update", "")
 	if !actionNeeded {
-		t.Errorf("actionNeeded: %v; Expected checkRegistry to return true", actionNeeded)
+		t.Errorf("actionNeeded: %v; Expected CheckStatus to return true", actionNeeded)
 	}
 
 }

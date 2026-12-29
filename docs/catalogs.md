@@ -137,7 +137,11 @@ check:
     version: 1.2.3
 ```
 
-`name` is matched against `DisplayName` entries under the Windows uninstall registry keys. `version` is compared with `DisplayVersion`.
+`name` is a case-sensitive substring of `DisplayName` under the Windows uninstall registry keys. `version` is the minimum acceptable `DisplayVersion`.
+
+If several entries match, managed installs and updates proceed only when every matching version is below the minimum. If all meet the minimum, the item is already current. Mixed results or an invalid version fail detection. Removal requires a unique match, even when all versions are identical. These failures appear as `detection_failed` in the report and in CheckOnly. Use a more specific name or a different check to distinguish side-by-side installations.
+
+App Catalog shows an unknown state for multiple matches because it cannot identify one installed version.
 
 ### AppX/MSIX
 

@@ -101,6 +101,44 @@ func TestObserveRegistryAmbiguityDoesNotExposeArbitraryVersion(t *testing.T) {
 	}
 }
 
+func TestMultipleRegistryMatches(t *testing.T) {
+	previous := RegistryItems
+	t.Cleanup(func() { RegistryItems = previous })
+	item := registryTestItem()
+	for _, tc := range []struct {
+		name, first, second, otherName string
+		needed, fail                   bool
+	}{
+		{"duplicate outdated", "1.0", "1.0", "Example", true, false},
+		{"duplicate current", "2.0", "2.0", "Example", false, false},
+		{"both current", "3.0", "2.0", "Example Helper", false, false},
+		{"conflict", "1.0", "2.0", "Example", false, true},
+		{"overlap", "1.0", "2.0", "Example Helper", false, true},
+		{"malformed", "invalid", "2.0", "Example", false, true},
+		{"missing version", "", "1.0", "Example Helper", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := RegistryApplication{Name: "Example", Version: tc.first}
+			b := RegistryApplication{Name: tc.otherName, Version: tc.second}
+			for range 2 {
+				RegistryItems = map[string]RegistryApplication{"a": a, "b": b, "ignored": {Name: "Unrelated", Version: "bad"}}
+				for _, action := range []string{"install", "update", "uninstall"} {
+					got, err := CheckStatus(item, action, "")
+					wantErr := tc.fail || action == "uninstall"
+					if (err != nil) != wantErr || got != (tc.needed && !wantErr) {
+						t.Fatalf("%s got action=%v err=%v", action, got, err)
+					}
+					obs, err := Observe(item, action, "")
+					if err != nil || obs.State != Unknown || obs.DetailCode != "ambiguous_registry_match" || obs.ActionNeeded || obs.InstalledVersion != nil {
+						t.Fatalf("%s observed %+v, %v", action, obs, err)
+					}
+				}
+				a, b = b, a
+			}
+		})
+	}
+}
+
 func TestCheckStatusPreservesLegacyAmbiguousRegistryDecision(t *testing.T) {
 	previous := RegistryItems
 	t.Cleanup(func() { RegistryItems = previous })

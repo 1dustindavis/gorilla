@@ -14,6 +14,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
+	"github.com/1dustindavis/gorilla/pkg/status"
 	"github.com/1dustindavis/gorilla/pkg/subprocess"
 )
 
@@ -919,4 +920,22 @@ func Example_uninstallItemFailure() {
 	// Uninstalling msi for _gorilla_dev_action_error_
 	// _gorilla_dev_action_error_ 1.2.3 Uninstallation FAILED
 
+}
+
+func TestAmbiguousRegistryFailsBeforeWork(t *testing.T) {
+	previous := status.RegistryItems
+	t.Cleanup(func() { status.RegistryItems = previous })
+	status.RegistryItems = map[string]status.RegistryApplication{
+		"a": {Name: "Example", Version: "1.0"},
+		"b": {Name: "Example", Version: "2.0"},
+	}
+	item := catalog.Item{DisplayName: "Example", Check: catalog.InstallCheck{Registry: catalog.RegCheck{Name: "Example", Version: "2.0"}}}
+	for _, action := range []string{"install", "update", "uninstall"} {
+		for _, preview := range []bool{true, false} {
+			result := InstallResult(item, action, "", t.TempDir(), preview)
+			if result.Outcome != OutcomeFailed || result.ErrorCode != "detection_failed" || !strings.Contains(result.Message, "multiple matches") {
+				t.Fatalf("%s preview=%v: %+v", action, preview, result)
+			}
+		}
+	}
 }

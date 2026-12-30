@@ -8,6 +8,8 @@ public sealed class ShellHeaderTests
 {
     private const string FixtureItemName = "Ps1V1";
 
+    private static readonly string[] CardLabels = { "CatalogDisplayName", "CatalogObservation" };
+
     [Fact]
     [Trait("E2EPhase", "Healthy")]
     public void NarrowWindowKeepsNavigationAndCardTextUsable()
@@ -37,7 +39,7 @@ public sealed class ShellHeaderTests
                 var card = home.WaitForCard(item);
                 // The card excludes its 10 DIP slot margin. Its padding, icon and gap use 110 DIP.
                 Assert.True(card.BoundingRectangle.Width >= (110 + 180 * scale - 2) * dpi);
-                foreach (var id in new[] { "CatalogDisplayName", "CatalogObservation" })
+                foreach (var id in CardLabels)
                 {
                     var label = card.FindFirstDescendant(cf => cf.ByAutomationId(id));
                     var bounds = label.BoundingRectangle;

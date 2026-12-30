@@ -9,7 +9,7 @@ Gorilla supports `.msi`, `.ps1`, `.exe`, or `.nupkg` [(via chocolatey)](https://
 ## Getting Started
 See the [Gorilla documentation](docs/README.md).
 
-Download the latest version from the [releases page](https://github.com/1dustindavis/gorilla/releases). MSIX is the recommended installation method.
+Download the latest version from the [releases page](https://github.com/1dustindavis/gorilla/releases). MSIX is the recommended installation method. If Gorilla is already installed, follow the [MSIX upgrade instructions](docs/app-catalog.md#upgrading-an-existing-msix-installation).
 
 A UI for Gorilla called [App Catalog](docs/app-catalog.md) is still in development and is included with the MSIX.
 

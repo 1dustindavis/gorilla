@@ -1,0 +1,17 @@
+{
+  "FixedFileInfo": {
+    "FileFlagsMask": "3f",
+    "FileOS": "040004",
+    "FileType": "01"
+  },
+  "StringFileInfo": {
+    "CompanyName": "Gorilla",
+    "FileDescription": "Gorilla CLI and Windows service",
+    "InternalName": "gorilla",
+    "OriginalFilename": "gorilla.exe",
+    "ProductName": "Gorilla"
+  },
+  "VarFileInfo": {
+    "Translation": { "LangID": "0409", "CharsetID": "04B0" }
+  }
+}

@@ -20,6 +20,7 @@ BRANCH = $(shell git rev-parse --abbrev-ref HEAD)
 REVISION = $(shell git rev-parse HEAD)
 REVSHORT = $(shell git rev-parse --short HEAD)
 APP_NAME = gorilla
+GOVERSIONINFO = github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0
 STATICCHECK_VERSION ?= v0.8.2
 GREMLINS_VERSION ?= v0.6.0
 MUTATION_GO_PACKAGES := ./pkg/manifest ./pkg/catalog ./pkg/process ./pkg/admin
@@ -131,7 +132,18 @@ clean:
 .pre-build: gomodcheck
 	mkdir -p build/
 
+# Generate the resource on the host, then cross-compile for Windows. Shallow
+# checkouts may only have a commit hash, so give those a zero numeric version.
 build: .pre-build
+	@set -e; \
+	resource=cmd/gorilla/version_windows_amd64.syso; \
+	test ! -e "$$resource" || { echo "Unexpected existing $$resource" >&2; exit 1; }; \
+	trap 'rm -f "$$resource"' EXIT; \
+	version='$(VERSION_NO_PREFIX)'; \
+	case "$$version" in [0-9]*.[0-9]*.[0-9]*) ;; *) version="0.0.0-$$version" ;; esac; \
+	GOOS="$$(go env GOHOSTOS)" GOARCH="$$(go env GOHOSTARCH)" \
+		go run $(GOVERSIONINFO) -64=true -arm=false -o "$$resource" \
+		-propagate-ver-strings -file-version "$$version" -product-version "$$version" cmd/gorilla/versioninfo.json; \
 	GOOS=windows GOARCH=amd64 go build -o build/${APP_NAME}.exe -ldflags ${BUILD_VERSION} ./cmd/gorilla
 
 msi: build

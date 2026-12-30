@@ -65,8 +65,11 @@ jobs:
         run: |
           $outDir = "${{ runner.temp }}\gorilla-binary"
           New-Item -Path $outDir -ItemType Directory -Force | Out-Null
-          go build -v -o "$outDir\gorilla.exe" ./cmd/gorilla
+          # Use a known version to test numeric and string fields on shallow checkouts.
+          make build VERSION=v1.23.456
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./integration/windows/check-version-info.ps1 -Path ./build/gorilla.exe -Tag v1.23.456
+          Move-Item -LiteralPath ./build/gorilla.exe -Destination "$outDir\gorilla.exe"
           "GORILLA_EXE_PATH=$outDir\gorilla.exe" >> $env:GITHUB_ENV
 
       - name: Build test-signed installed product

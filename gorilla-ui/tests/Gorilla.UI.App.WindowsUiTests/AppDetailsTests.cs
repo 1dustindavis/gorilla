@@ -15,6 +15,54 @@ public sealed class AppDetailsTests
 
     [Fact]
     [Trait("E2EPhase", "Healthy")]
+    public void TrimmedCardActionOpensCorrectDetailsWithoutInstalling()
+    {
+        RunWithDiagnostics(nameof(TrimmedCardActionOpensCorrectDetailsWithoutInstalling), session =>
+        {
+            var shell = new CatalogShellDriver(session);
+            shell.WaitForRefreshComplete();
+            session.ResizeWindow(198, (int)Math.Ceiling(650 * session.WindowScale));
+            var home = new HomePageDriver(session);
+            home.Search("Regional Software");
+            _ = home.WaitForCard("LongNameEast");
+            _ = home.WaitForCard("LongNameWest");
+            session.CaptureCheckpoint("trimmed-cards", includeAutomationTree: true);
+
+            foreach (var edition in new[] { "West", "East" })
+            {
+                var item = "LongName" + edition;
+                home.EnsureItemVisible(item);
+                home.EnabledInstallButton(item).Invoke();
+                var details = new AppDetailsPageDriver(session);
+                Assert.Equal("Regional Software Distribution and Inventory Management Console " + edition, details.Name);
+                Assert.Equal("1.0.0", details.AvailableVersion);
+                Assert.Equal("Install", details.PrimaryAction.Name);
+                AssertVisibleInDetails(details, details.DisplayName);
+                AssertVisibleInDetails(details, details.Root.FindFirstDescendant(cf => cf.ByAutomationId("DetailsAvailableVersion")));
+                AssertVisibleInDetails(details, details.PrimaryAction);
+                session.CaptureCheckpoint("trimmed-details-" + edition, includeAutomationTree: true);
+
+                // Refresh from the service to catch even a fast failed submission.
+                shell.Refresh();
+                shell.WaitForRefreshComplete();
+                Assert.Empty(details.ActiveOperationId);
+                Assert.Empty(details.LatestResult);
+                Assert.True(details.PrimaryAction.IsEnabled);
+                details.GoBack();
+                _ = home.WaitForCard(item);
+            }
+        });
+    }
+
+    private static void AssertVisibleInDetails(AppDetailsPageDriver details, AutomationElement element)
+    {
+        var bounds = element.BoundingRectangle;
+        Assert.True(bounds.Width > 0 && bounds.Height > 0 && details.Root.BoundingRectangle.Contains(bounds),
+            $"Expected {element.AutomationId} ({bounds}) inside {details.Root.BoundingRectangle}.");
+    }
+
+    [Fact]
+    [Trait("E2EPhase", "Healthy")]
     public void DetailsNavigationShowsIdentityFullDescriptionAndPreservesSearchOnBack()
     {
         SeedRegistryFixture(InstalledRegistrySubKey, "Gorilla UI Installed Fixture", "1.0.0");
@@ -74,6 +122,13 @@ public sealed class AppDetailsTests
             Assert.Equal("Enable Updates", installedDetails.PrimaryAction.Name);
             Assert.Equal("Remove", installedDetails.SecondaryAction.Name);
             session.CaptureCheckpoint("details-installed-dual-actions");
+            session.ResizeWindow(198, (int)Math.Ceiling(650 * session.WindowScale));
+            session.WaitUntil(() => installedDetails.SecondaryAction.BoundingRectangle.Top >=
+                installedDetails.PrimaryAction.BoundingRectangle.Bottom);
+            AssertVisibleInDetails(installedDetails, installedDetails.PrimaryAction);
+            AssertVisibleInDetails(installedDetails, installedDetails.SecondaryAction);
+            AssertVisibleInDetails(installedDetails, installedDetails.Root.FindFirstDescendant(cf => cf.ByAutomationId("DetailsInstalledVersion")));
+            session.CaptureCheckpoint("details-narrow-dual-actions", includeAutomationTree: true);
         });
     }
 
@@ -87,10 +142,13 @@ public sealed class AppDetailsTests
             var home = new HomePageDriver(session);
             SlowInstallFixture.EnsureAbsent(session, home, slowMarkerPath);
 
+            session.ResizeWindow(198, (int)Math.Ceiling(650 * session.WindowScale));
+            home.EnsureItemVisible(SlowFixtureItemName);
             home.EnabledInstallButton(SlowFixtureItemName).Invoke();
             home.WaitForOperationContaining(SlowFixtureItemName, "Installing", TimeSpan.FromSeconds(30));
             var operationId = home.OperationId(SlowFixtureItemName);
             Assert.False(string.IsNullOrWhiteSpace(operationId));
+            session.ResizeWindow((int)Math.Ceiling(900 * session.WindowScale), (int)Math.Ceiling(650 * session.WindowScale));
             session.CaptureCheckpoint("catalog-active-before-details");
             home.OpenDetails(SlowFixtureItemName);
 

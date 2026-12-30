@@ -422,6 +422,23 @@ SlowInstallFixture:
   version: 1.0.0
 "@ | Add-Content -LiteralPath $catalogPath -NoNewline
 
+    # Both cards truncate before the distinguishing suffix. Reuse the harmless failure installer.
+    foreach ($edition in 'East', 'West') {
+        @"
+
+LongName${edition}:
+  display_name: Regional Software Distribution and Inventory Management Console $edition
+  check:
+    file:
+      - path: '$failureMarkerPath-$edition'
+  installer:
+    type: ps1
+    location: packages/scripts/intentional-failure.ps1
+    hash: $failureScriptHash
+  version: 1.0.0
+"@ | Add-Content -LiteralPath $catalogPath -NoNewline
+    }
+
     @'
 name: ui-e2e
 optional_installs:
@@ -430,6 +447,8 @@ optional_installs:
   - RegistryUpdateFixture
   - RegistryInstalledFixture
   - SlowInstallFixture
+  - LongNameEast
+  - LongNameWest
 '@ | Set-Content -LiteralPath $manifestPath -NoNewline
 
     $serverPort = Get-Random -Minimum 19000 -Maximum 19999

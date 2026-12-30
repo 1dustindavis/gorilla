@@ -11,24 +11,24 @@
     <Page.Resources><converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" /></Page.Resources>
 
     <ScrollViewer AutomationProperties.AutomationId="AppDetailsRoot" AutomationProperties.Name="App details">
-        <Grid Padding="24,18,24,32">
+        <Grid Padding="24,18,24,32" SizeChanged="DetailsArea_SizeChanged">
             <StackPanel x:Name="DetailsContent" MaxWidth="760" HorizontalAlignment="Left" Spacing="18">
                 <Grid ColumnDefinitions="Auto,*">
-                    <controls:CatalogIcon IconPath="{Binding IconPath}" IconRevision="{Binding IconRevision}" IconSize="128" AutomationProperties.AutomationId="DetailsIcon" />
-                    <StackPanel Grid.Column="1" Margin="32,0,0,0" Spacing="7">
+                    <controls:CatalogIcon x:Name="HeaderIcon" IconPath="{Binding IconPath}" IconRevision="{Binding IconRevision}" IconSize="128" AutomationProperties.AutomationId="DetailsIcon" />
+                    <StackPanel x:Name="Identity" Grid.Column="1" Margin="32,0,0,0" Spacing="7">
                         <TextBlock Text="{Binding DisplayName}" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="DetailsDisplayName" AutomationProperties.HeadingLevel="Level1" />
-                        <TextBlock Text="{Binding DetailsPresentation.ObservationText}" FontSize="16" AutomationProperties.AutomationId="DetailsObservation" AutomationProperties.Name="{Binding DetailsPresentation.ObservationText}" />
+                        <TextBlock Text="{Binding DetailsPresentation.ObservationText}" FontSize="16" TextWrapping="Wrap" AutomationProperties.AutomationId="DetailsObservation" AutomationProperties.Name="{Binding DetailsPresentation.ObservationText}" />
                         <StackPanel Spacing="7">
-                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Visibility="{Binding DetailsPresentation.HasAvailableVersion, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" Visibility="{Binding DetailsPresentation.HasAvailableVersion, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <TextBlock Text="Available version" MinWidth="138" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="DetailsAvailableVersionLabel" />
-                                <TextBlock Grid.Column="1" Text="{Binding DetailsPresentation.AvailableVersion}" TextWrapping="Wrap" AutomationProperties.AutomationId="DetailsAvailableVersion" />
+                                <TextBlock x:Name="AvailableVersion" Grid.Column="1" Text="{Binding DetailsPresentation.AvailableVersion}" TextWrapping="Wrap" AutomationProperties.AutomationId="DetailsAvailableVersion" />
                             </Grid>
-                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Visibility="{Binding DetailsPresentation.HasInstalledVersion, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" Visibility="{Binding DetailsPresentation.HasInstalledVersion, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <TextBlock Text="Installed version" MinWidth="138" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="DetailsInstalledVersionLabel" />
-                                <TextBlock Grid.Column="1" Text="{Binding DetailsPresentation.InstalledVersion}" TextWrapping="Wrap" AutomationProperties.AutomationId="DetailsInstalledVersion" />
+                                <TextBlock x:Name="InstalledVersion" Grid.Column="1" Text="{Binding DetailsPresentation.InstalledVersion}" TextWrapping="Wrap" AutomationProperties.AutomationId="DetailsInstalledVersion" />
                             </Grid>
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
+                        <StackPanel x:Name="Actions" Orientation="Horizontal" Spacing="8">
                             <Button Content="{Binding DetailsPresentation.PrimaryAction.Label}" Tag="{Binding DetailsPresentation.PrimaryAction.Kind}" IsEnabled="{Binding DetailsPresentation.PrimaryAction.Enabled}" Visibility="{Binding DetailsPresentation.HasPrimaryAction, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{StaticResource AccentButtonStyle}" Click="ActionButton_Click" AutomationProperties.AutomationId="DetailsPrimaryAction" AutomationProperties.Name="{Binding DetailsPresentation.PrimaryAction.Label}" AutomationProperties.HelpText="{Binding DetailsPresentation.PrimaryAction.HelpText}" ToolTipService.ToolTip="{Binding DetailsPresentation.PrimaryAction.HelpText}" />
                             <Button Content="{Binding DetailsPresentation.SecondaryAction.Label}" Tag="{Binding DetailsPresentation.SecondaryAction.Kind}" IsEnabled="{Binding DetailsPresentation.SecondaryAction.Enabled}" Visibility="{Binding DetailsPresentation.HasSecondaryAction, Converter={StaticResource BooleanToVisibilityConverter}}" Click="ActionButton_Click" AutomationProperties.AutomationId="DetailsSecondaryAction" AutomationProperties.Name="{Binding DetailsPresentation.SecondaryAction.Label}" AutomationProperties.HelpText="{Binding DetailsPresentation.SecondaryAction.HelpText}" ToolTipService.ToolTip="{Binding DetailsPresentation.SecondaryAction.HelpText}" />
                         </StackPanel>

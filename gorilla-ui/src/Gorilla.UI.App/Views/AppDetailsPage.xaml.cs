@@ -26,6 +26,25 @@ public sealed partial class AppDetailsPage : Page
         _viewModel = _session.ViewModel;
     }
 
+    private void DetailsArea_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Reserve 48 DIP of padding, the 128 DIP icon, its 32 DIP gap and
+        // enough room for two actions with enlarged text.
+        var compact = e.NewSize.Width < 48 + 128 + 32 + 440;
+        HeaderIcon.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        Identity.Margin = new Thickness(compact ? 0 : 32, 0, 0, 0);
+        Actions.Orientation = compact ? Orientation.Vertical : Orientation.Horizontal;
+        PositionVersion(AvailableVersion, compact);
+        PositionVersion(InstalledVersion, compact);
+    }
+
+    private static void PositionVersion(TextBlock value, bool compact)
+    {
+        Grid.SetRow(value, compact ? 1 : 0);
+        Grid.SetColumn(value, compact ? 0 : 1);
+        Grid.SetColumnSpan(value, compact ? 2 : 1);
+    }
+
     protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);

@@ -157,6 +157,11 @@ public sealed partial class HomePage : Page
             return;
         }
 
+        OpenDetails(item);
+    }
+
+    private void OpenDetails(UiOptionalInstallItem item)
+    {
         if (!ViewModel.SelectItem(item.ItemName))
         {
             return;
@@ -176,6 +181,10 @@ public sealed partial class HomePage : Page
         DispatcherQueue.TryEnqueue(() => UpdateCardLayout(CatalogItems.ActualWidth));
     }
 
+    private const double FixedSlotWidth = 120; // 10 margin + 30 border/padding + 64 icon + 16 gap
+
+    internal static double MinimumSlotWidth(double textScale) => FixedSlotWidth + 180 * textScale;
+
     private void UpdateCardLayout(double availableWidth)
     {
         if (availableWidth <= 0 || CatalogItems.ItemsPanelRoot is not ItemsWrapGrid panel)
@@ -186,9 +195,8 @@ public sealed partial class HomePage : Page
         // ItemsWrapGrid needs a uniform slot, even when its first item has a short name.
         // Scale the text area independently of display DPI. Padding, icon and margins stay fixed.
         var scale = _uiSettings.TextScaleFactor;
-        const double fixedWidth = 120; // 10 margin + 30 border/padding + 64 icon + 16 gap
-        var minimumCardWidth = fixedWidth + 180 * scale;
-        var maximumCardWidth = fixedWidth + 220 * scale;
+        var minimumCardWidth = MinimumSlotWidth(scale);
+        var maximumCardWidth = FixedSlotWidth + 220 * scale;
         panel.ItemHeight = Math.Ceiling(176 * scale) + 10; // include the bottom margin
         var columns = Math.Max(1, (int)Math.Floor(availableWidth / minimumCardWidth));
         panel.ItemWidth = Math.Max(1, Math.Min(maximumCardWidth, availableWidth / columns));
@@ -290,6 +298,16 @@ public sealed partial class HomePage : Page
             : item.CardPresentation.SecondaryAction;
         if (currentAction is null || !currentAction.Enabled || currentAction.Kind != action)
         {
+            return;
+        }
+
+        // Long names can still share the same two visible lines. Show the full
+        // identity before submitting an action when the card can't display it.
+        if (CatalogItems.ContainerFromItem(item) is not GridViewItem container ||
+            container.ContentTemplateRoot is not FrameworkElement root ||
+            root.FindName("CardName") is not TextBlock { IsTextTrimmed: false })
+        {
+            OpenDetails(item);
             return;
         }
 

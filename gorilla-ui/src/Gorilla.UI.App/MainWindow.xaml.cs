@@ -8,11 +8,13 @@ using Gorilla.UI.App.Services;
 using Gorilla.UI.App.Views;
 using Gorilla.UI.Core.Models;
 using Gorilla.UI.Core.ViewModels;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Win32;
 using Windows.ApplicationModel;
+using Windows.UI.ViewManagement;
 
 namespace Gorilla.UI.App
 {
@@ -28,6 +30,7 @@ namespace Gorilla.UI.App
             Activity,
         }
 
+        private readonly UISettings _settings = new();
         private readonly AppCatalogSession _session;
         private readonly HomeViewModel _viewModel;
 
@@ -44,6 +47,51 @@ namespace Gorilla.UI.App
             UpdateShellStatus();
             UpdateInfrastructureWarningPresentation();
             RootFrame.Navigate(typeof(HomePage));
+        }
+
+        private void Shell_Loaded(object sender, RoutedEventArgs e)
+        {
+            Shell.Loaded -= Shell_Loaded;
+            Shell.XamlRoot.Changed += Root_Changed;
+            _settings.TextScaleFactorChanged += TextScaleChanged;
+            UpdateWindowLayout();
+        }
+
+        private void Root_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
+            => UpdateWindowLayout();
+
+        private void TextScaleChanged(UISettings sender, object args)
+            => DispatcherQueue.TryEnqueue(UpdateWindowLayout);
+
+        private void UpdateWindowLayout()
+        {
+            if (!Shell.IsLoaded || AppWindow.Presenter is not OverlappedPresenter presenter)
+            {
+                return;
+            }
+
+            var root = Shell.XamlRoot;
+            var scale = _settings.TextScaleFactor;
+            // Allow one full card plus page insets, or Activity and Refresh with a busy ring.
+            const double insets = 40;
+            const double refreshGroup = 18 + 8 + 32;
+            var navigation = refreshGroup + 24 + 100 * scale;
+            var clientWidth = insets + Math.Max(HomePage.MinimumSlotWidth(scale), navigation);
+            var chrome = Math.Max(0, AppWindow.Size.Width - AppWindow.ClientSize.Width);
+            var minimum = (int)Math.Ceiling(clientWidth * root.RasterizationScale) + chrome;
+            if (presenter.PreferredMinimumWidth != minimum)
+            {
+                presenter.PreferredMinimumWidth = minimum;
+            }
+
+            // Give the heading and navigation priority over the timestamp.
+            var compact = root.Size.Width < insets + navigation + 260 * scale + CatalogFreshnessStatus.MaxWidth + 8;
+            if (compact != (Grid.GetRow(CatalogFreshnessStatus) == 1))
+            {
+                Grid.SetRow(CatalogFreshnessStatus, compact ? 1 : 0);
+                Grid.SetColumn(CatalogFreshnessStatus, compact ? 0 : 1);
+                Grid.SetColumnSpan(CatalogFreshnessStatus, compact ? 3 : 1);
+            }
         }
 
         private static string ResolveWindowTitle()
@@ -310,6 +358,11 @@ namespace Gorilla.UI.App
             _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
             RootFrame.Navigated -= RootFrame_Navigated;
             Activated -= MainWindow_Activated;
+            _settings.TextScaleFactorChanged -= TextScaleChanged;
+            if (Shell.XamlRoot is { } root)
+            {
+                root.Changed -= Root_Changed;
+            }
             Closed -= MainWindow_Closed;
         }
     }

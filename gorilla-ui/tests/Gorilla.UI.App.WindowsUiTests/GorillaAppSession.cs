@@ -41,6 +41,17 @@ internal sealed class GorillaAppSession : IDisposable
         }
     }
 
+    public void ResizeWindow(int width, int height)
+    {
+        const uint swpNoZOrder = 0x0004;
+        var hwnd = _process.MainWindowHandle;
+        _ = ShowWindow(hwnd, SwRestore);
+        if (!SetWindowPos(hwnd, 0, 0, 0, width, height, SwpNoMove | swpNoZOrder))
+        {
+            throw new InvalidOperationException("Could not resize the App Catalog window.");
+        }
+    }
+
     public static GorillaAppSession Launch()
     {
         var appUserModelId = Environment.GetEnvironmentVariable("GORILLA_UI_APP_ID");

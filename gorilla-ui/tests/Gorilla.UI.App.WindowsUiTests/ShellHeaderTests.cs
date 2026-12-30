@@ -10,6 +10,53 @@ public sealed class ShellHeaderTests
 
     [Fact]
     [Trait("E2EPhase", "Healthy")]
+    public void NarrowWindowKeepsNavigationAndCardTextUsable()
+    {
+        RunWithDiagnostics(nameof(NarrowWindowKeepsNavigationAndCardTextUsable), session =>
+        {
+            new CatalogShellDriver(session).WaitForRefreshComplete();
+            var home = new HomePageDriver(session);
+            home.Search("Ps1");
+            session.WaitUntil(() => home.HasItem(FixtureItemName) && home.HasItem("Ps1Failure"));
+            home.SearchBox.Focus();
+            var dpi = session.WindowScale;
+            var scale = new global::Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+            var height = (int)Math.Ceiling(550 * dpi);
+            session.ResizeWindow(198, height);
+            session.WaitUntil(() => ById(session, "CatalogFreshnessStatus")!.BoundingRectangle.Top >=
+                ById(session, "ActivityNavigationButton")!.BoundingRectangle.Bottom);
+
+            var window = session.MainWindow.BoundingRectangle;
+            var activity = ById(session, "ActivityNavigationButton")!.BoundingRectangle;
+            var refresh = ById(session, "CatalogRefreshButton")!.BoundingRectangle;
+            Assert.True(window.Contains(activity) && window.Contains(refresh));
+            Assert.True(activity.Width >= 50 * dpi && activity.Right <= refresh.Left);
+            Assert.True(refresh.Width >= 31 * dpi);
+            foreach (var item in new[] { FixtureItemName, "Ps1Failure" })
+            {
+                var card = home.WaitForCard(item);
+                // The card excludes its 10 DIP slot margin. Its padding, icon and gap use 110 DIP.
+                Assert.True(card.BoundingRectangle.Width >= (110 + 180 * scale - 2) * dpi);
+                foreach (var id in new[] { "CatalogDisplayName", "CatalogObservation" })
+                {
+                    var label = card.FindFirstDescendant(cf => cf.ByAutomationId(id));
+                    var bounds = label.BoundingRectangle;
+                    Assert.True(bounds.Width > 0 && bounds.Height > 0 && card.BoundingRectangle.Contains(bounds), id);
+                }
+            }
+            Assert.Equal("CatalogSearchBox", session.FocusedElement().AutomationId);
+            session.CaptureCheckpoint("catalog-minimum-width", includeAutomationTree: true);
+
+            session.ResizeWindow((int)Math.Ceiling(900 * dpi), height);
+            session.WaitUntil(() => session.MainWindow.BoundingRectangle.Width > window.Width);
+            Assert.Equal("Ps1", home.SearchBox.Text);
+            home.OpenDetails(FixtureItemName);
+            _ = session.WaitFor(() => ById(session, "DetailsBackButton"));
+        });
+    }
+
+    [Fact]
+    [Trait("E2EPhase", "Healthy")]
     public void RestartNoticeFollowsMachineMarkerAcrossPages()
     {
         RunWithDiagnostics(nameof(RestartNoticeFollowsMachineMarkerAcrossPages), session =>

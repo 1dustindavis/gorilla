@@ -10,6 +10,8 @@ App Catalog is Gorilla's Windows app for optional software. It gives users a sim
 
 App Catalog shows software assigned as `optional_installs` in Gorilla. Search matches the app name, item name, or description and ignores leading and trailing spaces.
 
+As you narrow the window, the refresh timestamp moves below the navigation buttons. If a card shortens a long app name with an ellipsis, selecting an action opens the details page first. Review the full name there and select the action again to proceed.
+
 Depending on the app's current state, you may see actions such as:
 
 - **Install** — install the app and have Gorilla keep it installed.

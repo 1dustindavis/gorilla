@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
@@ -73,63 +74,6 @@ func logCommandResult(result subprocess.Result) {
 	if result.StderrTruncated {
 		gorillalog.Debug("stderr truncated after", subprocess.CaptureLimit, "bytes")
 	}
-}
-
-// checkRegistry iterates through the local registry and compiles all installed software
-func checkRegistry(catalogItem catalog.Item, installType string) (actionNeeded bool, checkErr error) {
-	actionNeeded, _, _, checkErr = checkRegistryEvidence(catalogItem, installType)
-	return
-}
-
-func checkRegistryEvidence(catalogItem catalog.Item, installType string) (actionNeeded bool, installed bool, installedVersion string, checkErr error) {
-	// Iterate through the reg keys to compare with the catalog
-	checkReg := catalogItem.Check.Registry
-	catalogVersion, err := version.NewVersion(checkReg.Version)
-	if err != nil {
-		gorillalog.Warn("Unable to parse new version: ", checkReg.Version, err)
-		return true, false, "", err
-	}
-
-	gorillalog.Debug("Check registry version:", checkReg.Version)
-	registryItems, checkErr := registrySnapshot()
-	if checkErr != nil {
-		return true, false, "", checkErr
-	}
-
-	var versionMatch bool
-	for _, regItem := range registryItems {
-		// Check if the catalog name is in the registry
-		if strings.Contains(regItem.Name, checkReg.Name) {
-			installed = true
-			installedVersion = regItem.Version
-			gorillalog.Debug("Current installed version:", regItem.Version)
-
-			// Check if the catalog version matches the registry
-			currentVersion, err := version.NewVersion(regItem.Version)
-			if err != nil {
-				gorillalog.Warn("Unable to parse current version", err)
-				return true, true, installedVersion, err
-			}
-			outdated := currentVersion.LessThan(catalogVersion)
-			if !outdated {
-				versionMatch = true
-			}
-			break
-		}
-
-	}
-
-	if installType == "update" && !installed {
-		actionNeeded = false
-	} else if installType == "uninstall" {
-		actionNeeded = installed
-	} else if installed && versionMatch {
-		actionNeeded = false
-	} else {
-		actionNeeded = true
-	}
-
-	return actionNeeded, installed, installedVersion, checkErr
 }
 
 func checkScript(catalogItem catalog.Item, cachePath string, installType string) (actionNeeded bool, checkErr error) {
@@ -349,10 +293,8 @@ func ObserveWithPackages(catalogItem catalog.Item, installType, cachePath, urlPa
 	return observe(catalogItem, installType, cachePath, urlPackages, true)
 }
 
-// conservativeRegistry affects only the evidence returned for ambiguous
-// registry substring matches. CheckStatus keeps its historical first-match
-// action decision; the richer service observation must not expose that
-// nondeterministic match as authoritative presence or version evidence.
+// The service needs one authoritative installed version. Managed runs only
+// need a decision, which multiple matching entries may agree on.
 func observe(catalogItem catalog.Item, installType, cachePath, urlPackages string, conservativeRegistry bool) (Observation, error) {
 
 	if err := catalogItem.ValidateFiles(); err != nil {
@@ -388,21 +330,7 @@ func observe(catalogItem catalog.Item, installType, cachePath, urlPackages strin
 
 	} else if catalogItem.Check.Registry.Version != "" {
 		gorillalog.Info("Checking status via registry:", catalogItem.DisplayName)
-		if conservativeRegistry {
-			return observeRegistry(catalogItem, installType)
-		}
-		actionNeeded, installed, installedVersion, err := checkRegistryEvidence(catalogItem, installType)
-		if err != nil {
-			return observation(DetectionFailed, "", "check_failed", actionNeeded), err
-		}
-		if installed {
-			state := Installed
-			if actionNeeded && installType != "uninstall" {
-				state = UpdateAvailable
-			}
-			return observation(state, installedVersion, "", actionNeeded), nil
-		}
-		return observation(Absent, "", "", actionNeeded), nil
+		return observeRegistry(catalogItem, installType, conservativeRegistry)
 
 	} else if catalogItem.Check.Appx.Name != "" {
 		gorillalog.Info("Checking status via appx:", catalogItem.DisplayName)
@@ -425,7 +353,7 @@ func observe(catalogItem catalog.Item, installType, cachePath, urlPackages strin
 
 }
 
-func observeRegistry(catalogItem catalog.Item, installType string) (Observation, error) {
+func observeRegistry(catalogItem catalog.Item, installType string, conservativeRegistry bool) (Observation, error) {
 	checkReg := catalogItem.Check.Registry
 	wantedVersion, err := version.NewVersion(checkReg.Version)
 	if err != nil {
@@ -442,12 +370,31 @@ func observeRegistry(catalogItem catalog.Item, installType string) (Observation,
 			matches = append(matches, item)
 		}
 	}
+	if gorillalog.DebugEnabled() {
+		// Full uninstall key paths are unique, even for identical names.
+		slices.SortFunc(matches, func(a, b RegistryApplication) int {
+			return strings.Compare(a.Key, b.Key)
+		})
+		gorillalog.Debug(fmt.Sprintf("Registry check %q: minimum %q, matches=%d", checkReg.Name, checkReg.Version, len(matches)))
+		for _, match := range matches {
+			gorillalog.Debug(fmt.Sprintf("Registry match: name=%q version=%q key=%q", match.Name, match.Version, match.Key))
+		}
+	}
 	if len(matches) == 0 {
 		actionNeeded := installType == "install"
 		return observation(Absent, "", "", actionNeeded), nil
 	}
 	if len(matches) > 1 {
-		return observation(Unknown, "", "ambiguous_registry_match", false), nil
+		ambiguous := observation(Unknown, "", "ambiguous_registry_match", false)
+		if conservativeRegistry {
+			return ambiguous, nil
+		}
+		needed, err := multipleRegistryAction(matches, wantedVersion, installType)
+		if err != nil {
+			return observation(DetectionFailed, "", "check_failed", false), fmt.Errorf("registry check %q: %w", checkReg.Name, err)
+		}
+		ambiguous.ActionNeeded = needed
+		return ambiguous, nil
 	}
 
 	installedVersion := matches[0].Version
@@ -465,4 +412,28 @@ func observeRegistry(catalogItem catalog.Item, installType string) (Observation,
 		state = UpdateAvailable
 	}
 	return observation(state, installedVersion, "", actionNeeded), nil
+}
+
+// Install and update require agreement on the minimum version. For removal
+// the check establishes presence and the configured uninstaller selects the target.
+func multipleRegistryAction(matches []RegistryApplication, wanted *version.Version, action string) (bool, error) {
+	var outdated, current bool
+	for _, match := range matches {
+		v, err := version.NewVersion(match.Version)
+		if err != nil {
+			return false, fmt.Errorf("multiple matches include an invalid DisplayVersion")
+		}
+		if v.LessThan(wanted) {
+			outdated = true
+		} else {
+			current = true
+		}
+	}
+	if action == "uninstall" {
+		return true, nil
+	}
+	if outdated && current {
+		return false, fmt.Errorf("multiple matches disagree on the required version")
+	}
+	return outdated, nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/1dustindavis/gorilla/pkg/config"
 	"github.com/1dustindavis/gorilla/pkg/download"
 	"github.com/1dustindavis/gorilla/pkg/gorillalog"
+	"github.com/1dustindavis/gorilla/pkg/status"
 	"github.com/1dustindavis/gorilla/pkg/subprocess"
 )
 
@@ -919,4 +920,42 @@ func Example_uninstallItemFailure() {
 	// Uninstalling msi for _gorilla_dev_action_error_
 	// _gorilla_dev_action_error_ 1.2.3 Uninstallation FAILED
 
+}
+
+func TestMultipleRegistryMatchesBeforeWork(t *testing.T) {
+	previous, originalRemove := status.RegistryItems, uninstallItemFunc
+	t.Cleanup(func() { status.RegistryItems, uninstallItemFunc = previous, originalRemove })
+	const product = "{4BB76213-C480-4B66-BB00-5D66FC791F09}"
+	item := catalog.Item{
+		DisplayName: "Example",
+		Check:       catalog.InstallCheck{Registry: catalog.RegCheck{Name: "Example", Version: "2.0"}},
+		Uninstaller: catalog.InstallerItem{Type: "msi", ProductCode: product},
+	}
+	calls := 0
+	uninstallItemFunc = func(got catalog.Item, _, _ string) (string, error) {
+		calls++
+		if got.Uninstaller.ProductCode != product {
+			t.Fatalf("unexpected removal target: %+v", got.Uninstaller)
+		}
+		return "", nil
+	}
+	for _, version := range []string{"2.0", "invalid"} {
+		for _, action := range []string{"install", "update", "uninstall"} {
+			for _, preview := range []bool{true, false} {
+				status.RegistryItems = map[string]status.RegistryApplication{
+					"a": {Name: "Example", Version: "1.0"},
+					"b": {Name: "Example", Version: version},
+				}
+				calls = 0
+				result := InstallResult(item, action, "", t.TempDir(), preview)
+				if action == "uninstall" && version == "2.0" {
+					if result.Outcome != OutcomeSucceeded || (preview && calls != 0) || (!preview && calls != 1) {
+						t.Fatalf("removal preview=%v calls=%d: %+v", preview, calls, result)
+					}
+				} else if calls != 0 || result.Outcome != OutcomeFailed || result.ErrorCode != "detection_failed" || !strings.Contains(result.Message, "multiple matches") {
+					t.Fatalf("%s version=%s preview=%v calls=%d: %+v", action, version, preview, calls, result)
+				}
+			}
+		}
+	}
 }

@@ -49,7 +49,7 @@ Each managed run, including an App Catalog install or removal, attempts to repla
 - `Results` shows each item's action, outcome, and error code. `InstalledItems` includes successful installs and updates. `UninstalledItems` lists successful removals.
 - `RunErrorCode` identifies a run-wide failure. If a file failed to load, check `FailedManifest` or `FailedCatalog`.
 
-Run `gorilla -C` to preview changes without replacing the saved report. Planned actions show up as `planned`. If a file fails to load, Gorilla prints a partial report and exits with an error.
+Run `gorilla -C` to preview changes without replacing the saved report. The preview writes the JSON report to stdout and diagnostics to stderr, including with `-v` or `-d`. Planned actions show up as `planned`. If a file fails to load, Gorilla prints a partial report and exits with an error.
 
 ## Standalone automation
 

@@ -304,7 +304,8 @@ public sealed partial class HomePage : Page
         // Long names can still share the same two visible lines. Show the full
         // identity before submitting an action when the card can't display it.
         if (CatalogItems.ContainerFromItem(item) is not GridViewItem container ||
-            container.ContentTemplateRoot?.FindName("CardName") is not TextBlock { IsTextTrimmed: false })
+            container.ContentTemplateRoot is not FrameworkElement root ||
+            root.FindName("CardName") is not TextBlock { IsTextTrimmed: false })
         {
             OpenDetails(item);
             return;

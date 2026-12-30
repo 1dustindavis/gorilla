@@ -13,6 +13,8 @@ public sealed class AppDetailsTests
     private const string UpdateRegistrySubKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GorillaUiUpdateFixture";
     private const string InstalledRegistrySubKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GorillaUiInstalledFixture";
 
+    private static readonly string[] Editions = { "West", "East" };
+
     [Fact]
     [Trait("E2EPhase", "Healthy")]
     public void TrimmedCardActionOpensCorrectDetailsWithoutInstalling()
@@ -28,7 +30,7 @@ public sealed class AppDetailsTests
             _ = home.WaitForCard("LongNameWest");
             session.CaptureCheckpoint("trimmed-cards", includeAutomationTree: true);
 
-            foreach (var edition in new[] { "West", "East" })
+            foreach (var edition in Editions)
             {
                 var item = "LongName" + edition;
                 home.EnsureItemVisible(item);
@@ -57,8 +59,13 @@ public sealed class AppDetailsTests
     private static void AssertVisibleInDetails(AppDetailsPageDriver details, AutomationElement element)
     {
         var bounds = element.BoundingRectangle;
-        Assert.True(bounds.Width > 0 && bounds.Height > 0 && details.Root.BoundingRectangle.Contains(bounds),
-            $"Expected {element.AutomationId} ({bounds}) inside {details.Root.BoundingRectangle}.");
+        var viewport = details.Root.BoundingRectangle;
+        // Enlarged text can require vertical scrolling. Horizontal clipping is never expected.
+        var enlarged = new global::Windows.UI.ViewManagement.UISettings().TextScaleFactor > 1;
+        Assert.True(bounds.Width > 0 && bounds.Height > 0 &&
+            bounds.Left >= viewport.Left && bounds.Right <= viewport.Right &&
+            (enlarged || viewport.Contains(bounds)),
+            $"Expected {element.AutomationId} ({bounds}) inside {viewport}.");
     }
 
     [Fact]

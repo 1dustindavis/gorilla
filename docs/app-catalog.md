@@ -71,23 +71,34 @@ App Catalog needs Gorilla configuration with at least one `optional_installs` as
 
 ## Upgrading an existing MSIX installation
 
-Windows can reject an in-place upgrade with `0x80073D02` while App Catalog or the packaged service is running. Schedule a maintenance window, prevent new work and let current installs, removals and scheduled runs finish. Close App Catalog in all sessions.
+Closing App Catalog leaves the Gorilla service running. Windows can report `0x80073D02` (package in use) even when the service is idle. Use [`-ForceTargetApplicationShutdown`](https://learn.microsoft.com/en-us/powershell/module/appx/add-appxpackage?view=windows-11#-forcetargetapplicationshutdown) to let Windows restart the service during the upgrade.
 
-Run `gorilla.exe -S GetExecutionStatus` and wait for `idle`. Older releases such as v2.31.0 lack this command. For those releases check Activity and the [service log](windows-service.md#service-commands) for completion. Postpone the upgrade if you cannot confirm that work has finished.
+**This switch can interrupt an install, removal or scheduled run.** Prevent new work from starting and wait for `gorilla.exe -S GetExecutionStatus` to report `idle`. On older releases without this command, such as v2.31.0, check Activity and the [service log](windows-service.md#service-commands). Postpone the upgrade if you cannot confirm that work has finished.
 
-In an elevated PowerShell window for the account with the package installed, replace the example path with the newer signed MSIX.
+Close App Catalog in all sessions. Open PowerShell as administrator using the account that installed Gorilla. Replace the example path with the newer signed MSIX.
+
+```powershell
+Add-AppxPackage -Path .\gorilla-2.31.21.msix -ForceTargetApplicationShutdown -ErrorAction Stop
+```
+
+If you prefer to stop the service explicitly, use this alternative after the same checks.
 
 ```powershell
 Stop-Service -Name gorilla -ErrorAction Stop
 try {
-    Add-AppxPackage -Path .\gorilla-2.31.17.msix -ErrorAction Stop
+    Add-AppxPackage -Path .\gorilla-2.31.21.msix -ErrorAction Stop
 } finally {
     Start-Service -Name gorilla -ErrorAction Stop
 }
+```
+
+After either method, verify the installed version and service response.
+
+```powershell
 gorilla.exe -version
 gorilla.exe -S ListOptionalInstalls
 ```
 
-Confirm the new version and successful service response. Reopen App Catalog and check your selections. If Windows still reports the package in use, check other sessions for open Gorilla processes before retrying. Keep the existing package, configuration and service manifest in place.
+Reopen App Catalog and check your selections. If Windows still reports the package in use, check other sessions for open Gorilla processes before retrying. Keep the existing package, configuration and service manifest in place.
 
 For contributor and implementation details, see [`gorilla-ui/ARCHITECTURE.md`](../gorilla-ui/ARCHITECTURE.md) and [`gorilla-ui/README.md`](../gorilla-ui/README.md).

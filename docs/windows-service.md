@@ -36,7 +36,7 @@ snapshot, and an icon failure affects only that icon.
 
 ## Official installation
 
-The versioned `gorilla-<version>.msix` release artifact installs App Catalog and registers the automatic Gorilla service.
+The versioned `gorilla-<version>.msix` release artifact installs App Catalog and registers the automatic Gorilla service. To let Windows restart the service during an upgrade, follow the [MSIX upgrade instructions](app-catalog.md#upgrading-an-existing-msix-installation).
 
 ## Standalone deployment
 

@@ -138,10 +138,14 @@ func TestNativeSQLite(t *testing.T) {
 		t.Fatal("reader lost the committed result during a write")
 	}
 	db.exec(t, `COMMIT;
-		INSERT INTO runs VALUES(3,'targeted');
-		INSERT INTO results VALUES(3,'Other','succeeded');
-		DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT 2);`)
-	if reader.statement(t, "SELECT count(*) FROM results") != 2 ||
+		INSERT INTO runs VALUES(3,'targeted'),(4,'targeted');
+		INSERT INTO results VALUES(3,'Other','succeeded'),(4,'Another','skipped');
+		-- Keep the latest full run even when both recent runs were targeted.
+		DELETE FROM runs
+		WHERE id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT 2)
+		  AND id IS NOT (SELECT max(id) FROM runs WHERE scope='full');`)
+	if reader.statement(t, "SELECT count(*) FROM results") != 3 ||
+		reader.statement(t, "SELECT count(*) FROM results WHERE run_id=1") != 0 ||
 		reader.statement(t, "SELECT count(*) FROM gorilla_items WHERE item=? AND outcome='skipped'", item) != 1 {
 		t.Fatal("retention or targeted work changed the full-run snapshot")
 	}

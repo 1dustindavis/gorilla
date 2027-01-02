@@ -57,7 +57,12 @@ SELECT r.seq, r.source, r.scope, i.*,
                                     WHERE t.run_id=p.run_id AND t.item_name=i.item_name))
             )
         ) WHERE streak=r.seq+1 AND checked_at IS NOT NULL ORDER BY seq LIMIT 1
-    ) END AS pending_since
+    ) END AS pending_since,
+    CASE WHEN i.error_code='blocking_app_running' THEN EXISTS (
+        SELECT 1 FROM runs newer JOIN results evidence INDEXED BY item_history
+          ON evidence.run_id=newer.run_id AND evidence.item_name=i.item_name
+        WHERE newer.seq>r.seq
+    ) ELSE 0 END AS newer_evidence
 FROM runs r JOIN results i USING(run_id)
 WHERE r.seq = (
     SELECT seq FROM runs WHERE scope='full' AND state='complete'

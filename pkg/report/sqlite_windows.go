@@ -35,11 +35,29 @@ var (
 	})
 )
 
+const (
+	sqliteCorrupt = 11
+	sqliteFull    = 13
+	sqliteNotADB  = 26
+)
+
+type sqliteFailure struct {
+	op   string
+	code uintptr
+}
+
+func (e sqliteFailure) Error() string { return fmt.Sprintf("SQLite %s returned %d", e.op, e.code) }
+
+func hasSQLiteCode(err error, code uintptr) bool {
+	var failure sqliteFailure
+	return errors.As(err, &failure) && failure.code&0xff == code
+}
+
 func sqliteError(op string, rc uintptr) error {
 	if rc == 0 {
 		return nil
 	}
-	return fmt.Errorf("SQLite %s returned %d", op, rc)
+	return sqliteFailure{op, rc}
 }
 
 func open(path string, create bool) (database, error) {

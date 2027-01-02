@@ -24,12 +24,13 @@ ATC exposes text. Cast timestamps, durations and sequences for numeric compariso
 
 The pack checks stale service runs, blocked items, repeated launches for the same target within a day, failed actions, version gaps and the volatile Windows restart marker. A repeated launch is a diagnostic lead. A historical restart request alone cannot tell you whether a reboot is still pending.
 
-For example, to find items that were blocked for at least a day at the last check, use the following query. Check for newer actions on the same item before acting.
+For example, to find items that were blocked for at least a day at the last check, use the following query. The `newer_evidence` flag indicates whether a retained newer result exists for a blocked item, independently of the activity limit.
 
 ```sql
 SELECT item_name, blocker, checked_at, pending_since
 FROM gorilla_items
 WHERE error_code = 'blocking_app_running'
+  AND newer_evidence = '0'
   AND CAST(checked_at AS INTEGER) - CAST(pending_since AS INTEGER) >= 86400;
 ```
 
@@ -60,6 +61,12 @@ Each record carries `schema`, `event`, `ts`, run metadata and a database sequenc
 
 Use a trusted local application data directory. Gorilla creates a protected reporting subdirectory for SYSTEM and administrators. A standard LocalSystem osquery service needs no grant. Give other trusted collectors read and traverse access to the directory and read access to inherited files, including SQLite side files. Do not grant write access to collectors. Restricted readers can require an immutable retry on a closed database. Never force immutable mode against a live writer.
 
-SQLite uses WAL with a 250 ms busy timeout. The main file is limited to 32 MiB plus journal and shared memory space. Gorilla retains 100 recent attempts (50 under page pressure) plus the last complete full snapshot for each source. Space is reused after pruning. A reader holding a transaction open can prevent checkpoints and temporarily stop history writes.
+SQLite uses WAL with a 250 ms busy timeout. The main file is limited to 32 MiB plus journal and shared memory space. Gorilla normally retains 100 recent attempts plus the last complete full snapshot for each source. On a full-database error it retries the reporting transaction once after dropping unprotected history. A completed full run can replace its previous snapshot within that transaction, so a failed retry preserves the old snapshot. Space is reused after pruning. A single snapshot that cannot fit will still produce a warning. A reader holding a transaction open can prevent checkpoints and temporarily stop history writes.
 
-History starts after the management lock and logging setup. The final state and results commit together. A crash can lose unfinished item details. A locked, full, invalid or newer database produces a warning without changing management results, retrying an installation or changing `ReportSaved`. Check local logs and permissions first. Preserve the database and side files together for diagnosis. Use a compatible Gorilla version for a newer schema. If history must be reset, stop all readers and writers and archive the whole reporting directory before the next managed run. New history starts empty.
+History starts after the management lock and logging setup. The final state and results commit together. A crash can lose unfinished item details. Reporting failures produce warnings without changing management results, retrying an installation or changing `ReportSaved`. JSONL, if enabled, continues independently when the directory is usable.
+
+On confirmed SQLite corruption Gorilla quarantines the database and its associated WAL, shared-memory and journal files into `history.db.corrupt` and starts fresh. Only one completed quarantine is retained; an interrupted reset leaves `history.db.recovering` and resumes on the next attempt. An open reader can delay recovery until it closes. History and sequence numbers can reset, but JSONL files are left in place. Temporary lock, storage, permission or I/O failures and unsupported schema versions never trigger a corruption reset.
+
+The database uses SQLite's `user_version` (currently 1). Future schema upgrades should migrate forward in a single transaction and preserve the public osquery views where possible. An older Gorilla refuses to write a newer schema without deleting it. Use a compatible version to resume history. No routine administrative vacuum, backup or repair is required for reporting-only history.
+
+If manual reset is necessary, stop all readers and writers and archive the whole reporting directory before the next managed run. New history starts empty.

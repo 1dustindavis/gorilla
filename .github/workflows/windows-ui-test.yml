@@ -10,6 +10,8 @@ on:
       - '!gorilla-ui/**/*.md'
       - cmd/gorilla/**
       - pkg/config/**
+      - pkg/report/**
+      - examples/osquery/**
       - pkg/service/**
       - integration/windows/**
       - go.mod
@@ -59,6 +61,8 @@ jobs:
             $isRelevant = $isUiSource -or
               $file -like 'cmd/gorilla/*' -or
               $file -like 'pkg/config/*' -or
+              $file -like 'pkg/report/*' -or
+              $file -like 'examples/osquery/*' -or
               $file -like 'pkg/service/*' -or
               $file -like 'integration/windows/*' -or
               $file -in @('go.mod', 'go.sum', 'Makefile') -or
@@ -165,6 +169,11 @@ jobs:
           }
 
           Write-Host "Validated packaged Gorilla service payload and manifest"
+
+      - name: Download pinned osquery
+        if: steps.changes.outputs.run == 'true'
+        shell: pwsh
+        run: ./integration/windows/get-osquery.ps1
 
       - name: Run FlaUI Windows UI validation
         if: steps.changes.outputs.run == 'true'

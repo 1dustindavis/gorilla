@@ -6,7 +6,7 @@
       "interval": 3600
     },
     "blocked": {
-      "query": "SELECT i.item_name, i.observed_version, i.target_version, i.blocker, i.pending_since, i.checked_at FROM gorilla_items i WHERE i.error_code='blocking_app_running' AND NOT EXISTS ( SELECT 1 FROM gorilla_activity a WHERE a.item_name=i.item_name AND CAST(a.seq AS INTEGER)>CAST(i.seq AS INTEGER) );",
+      "query": "SELECT i.item_name, i.observed_version, i.target_version, i.blocker, i.pending_since, i.checked_at FROM gorilla_items i WHERE i.error_code='blocking_app_running' AND i.newer_evidence='0';",
       "interval": 3600
     },
     "repeat_launches": {

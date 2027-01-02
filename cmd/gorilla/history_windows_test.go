@@ -60,3 +60,32 @@ func TestReportingDoesNotControlExecution(t *testing.T) {
 		t.Fatalf("calls=%d summary=%s", calls, out)
 	}
 }
+
+func TestLegacyReportSavedOnPanic(t *testing.T) {
+	withManagedExecutionHooks(t)
+	cfg := targetedTestConfig(t)
+	cfg.CheckOnly = false
+	t.Cleanup(gorillalog.Close)
+	processInstallResultsFunc = func([]string, map[int]map[string]catalog.Item, string, string, bool) []process.ItemResult {
+		return []process.ItemResult{{ItemName: "AppB", Result: installer.Result{Action: "install", Outcome: installer.OutcomeSucceeded}}}
+	}
+	processUninstallResultsFunc = func([]string, map[int]map[string]catalog.Item, string, string, bool) []process.ItemResult {
+		panic("forced panic after install")
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("expected panic")
+			}
+		}()
+		_, _ = managedRun(cfg)
+	}()
+	data, err := os.ReadFile(filepath.Join(cfg.AppDataPath, "GorillaReport.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct{ Results []struct{ ItemName string } }
+	if err := json.Unmarshal(data, &saved); err != nil || len(saved.Results) != 1 || saved.Results[0].ItemName != "AppB" {
+		t.Fatalf("partial legacy report %s: %v", data, err)
+	}
+}

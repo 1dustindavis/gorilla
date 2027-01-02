@@ -116,10 +116,16 @@ func executeManagedRun(cfg config.Configuration, serviceRun bool) (managedrun.Ru
 		return managedrun.RunResult{}, fmt.Errorf("unable to initialize logger: %w", err)
 	}
 	runReport := report.Start(cfg.Manifest, []string{}, cfg.CheckOnly)
+	summaryMode := cfg.RunSummary && !serviceRun && !cfg.CheckOnly
+	if cfg.CheckOnly {
+		defer printManagedReport(runReport)
+	} else if !summaryMode {
+		defer saveManagedReport(runReport, cfg.AppDataPath)
+	}
 	runReport.BeginHistory(cfg, serviceRun, "", "")
 	result, runErr := processManagedRun(cfg, serviceRun, runReport)
 	runReport.FinishHistory()
-	if cfg.RunSummary && !serviceRun && !cfg.CheckOnly {
+	if summaryMode {
 		// Use only this invocation's results. The report on disk may be stale.
 		summary := struct {
 			Results          []report.ItemResult
@@ -136,11 +142,6 @@ func executeManagedRun(cfg config.Configuration, serviceRun bool) (managedrun.Ru
 			return result, errors.Join(runErr, fmt.Errorf("unable to write run summary: %w", err))
 		}
 		return result, runErr
-	}
-	if cfg.CheckOnly {
-		printManagedReport(runReport)
-	} else {
-		saveManagedReport(runReport, cfg.AppDataPath)
 	}
 	return result, runErr
 }

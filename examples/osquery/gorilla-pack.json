@@ -1,0 +1,30 @@
+{
+  "platform": "windows",
+  "queries": {
+    "service_health": {
+      "query": "WITH service_runs AS ( SELECT CAST(seq AS INTEGER) AS n, state, finished_at FROM gorilla_runs WHERE scope='full' AND source='service' ) SELECT (SELECT state FROM service_runs ORDER BY n DESC LIMIT 1) AS last_attempt, (SELECT n FROM service_runs WHERE state='complete' ORDER BY n DESC LIMIT 1) AS last_complete_seq, (SELECT finished_at FROM service_runs WHERE state='complete' ORDER BY n DESC LIMIT 1) AS last_complete_at, CASE WHEN NOT EXISTS (SELECT 1 FROM service_runs WHERE state='complete') THEN 'unknown' WHEN (SELECT CAST(finished_at AS INTEGER) FROM service_runs WHERE state='complete' ORDER BY n DESC LIMIT 1) < CAST(strftime('%s','now') AS INTEGER)-7200 THEN 'stale' ELSE 'recent' END AS freshness;",
+      "interval": 3600
+    },
+    "blocked": {
+      "query": "SELECT i.item_name, i.observed_version, i.target_version, i.blocker, i.pending_since, i.checked_at FROM gorilla_items i WHERE i.error_code='blocking_app_running' AND i.newer_evidence='0';",
+      "interval": 3600
+    },
+    "repeat_launches": {
+      "query": "SELECT item_name, target_version, COUNT(DISTINCT run_id) AS runs FROM gorilla_activity WHERE installer_started='1' AND action IN ('install','update') AND target_version<>'' AND source='service' AND scope='full' AND CAST(checked_at AS INTEGER) >= CAST(strftime('%s','now') AS INTEGER)-86400 GROUP BY item_name, target_version HAVING COUNT(DISTINCT run_id)>=2;",
+      "interval": 3600
+    },
+    "failed_actions": {
+      "query": "SELECT run_id, ordinal, item_name, action, error_code FROM gorilla_activity WHERE outcome='failed';",
+      "interval": 3600,
+      "removed": false
+    },
+    "version_gaps": {
+      "query": "SELECT item_name, observed_version, target_version, checked_at, outcome FROM gorilla_items WHERE observed_state='UpdateAvailable' AND action_needed='1' AND observed_version<>'' AND target_version<>'';",
+      "interval": 3600
+    },
+    "pending_restart": {
+      "query": "SELECT name FROM registry WHERE key='HKEY_LOCAL_MACHINE\\SOFTWARE\\Gorilla' AND name='RestartRequired' AND type='subkey';",
+      "interval": 3600
+    }
+  }
+}

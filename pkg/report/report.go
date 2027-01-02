@@ -32,6 +32,7 @@ type ItemResult struct {
 // catalog item representation. Results describes execution for every item,
 // including items for which no catalog definition could be resolved.
 type Report struct {
+	history *history
 	manifest.Trace
 	FailedCatalog    string `json:",omitempty"`
 	Manifest         string
@@ -66,6 +67,9 @@ func Start(manifest string, catalogs []string, checkOnly bool) *Report {
 
 func (r *Report) Record(results []process.ItemResult) {
 	for _, entry := range results {
+		if r.history != nil {
+			r.history.record(entry)
+		}
 		result := entry.Result
 		outcome := result.Outcome
 		if r.CheckOnly && outcome == installer.OutcomeSucceeded {

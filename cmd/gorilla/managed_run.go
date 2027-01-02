@@ -116,8 +116,16 @@ func executeManagedRun(cfg config.Configuration, serviceRun bool) (managedrun.Ru
 		return managedrun.RunResult{}, fmt.Errorf("unable to initialize logger: %w", err)
 	}
 	runReport := report.Start(cfg.Manifest, []string{}, cfg.CheckOnly)
-	if cfg.RunSummary && !serviceRun && !cfg.CheckOnly {
-		result, runErr := processManagedRun(cfg, serviceRun, runReport)
+	summaryMode := cfg.RunSummary && !serviceRun && !cfg.CheckOnly
+	if cfg.CheckOnly {
+		defer printManagedReport(runReport)
+	} else if !summaryMode {
+		defer saveManagedReport(runReport, cfg.AppDataPath)
+	}
+	runReport.BeginHistory(cfg, serviceRun, "", "")
+	result, runErr := processManagedRun(cfg, serviceRun, runReport)
+	runReport.FinishHistory()
+	if summaryMode {
 		// Use only this invocation's results. The report on disk may be stale.
 		summary := struct {
 			Results          []report.ItemResult
@@ -135,12 +143,7 @@ func executeManagedRun(cfg config.Configuration, serviceRun bool) (managedrun.Ru
 		}
 		return result, runErr
 	}
-	if cfg.CheckOnly {
-		defer printManagedReport(runReport)
-	} else {
-		defer saveManagedReport(runReport, cfg.AppDataPath)
-	}
-	return processManagedRun(cfg, serviceRun, runReport)
+	return result, runErr
 }
 
 func processManagedRun(cfg config.Configuration, serviceRun bool, runReport *report.Report) (managedrun.RunResult, error) {
@@ -217,6 +220,7 @@ func managedItemRunUnlocked(cfg config.Configuration, requestedItem, requestedAc
 	if err := prepareManagedEnvironment(cfg, true); err != nil {
 		return managedrun.ItemRunResult{}, err
 	}
+	cfg.ServiceMode = true
 	return executeManagedItemRun(cfg, requestedItem, requestedAction)
 }
 
@@ -228,6 +232,13 @@ func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAct
 	if !cfg.CheckOnly {
 		defer saveManagedReport(runReport, cfg.AppDataPath)
 	}
+	runReport.BeginHistory(cfg, cfg.ServiceMode, requestedItem, requestedAction)
+	result, err := processManagedItemRun(cfg, requestedItem, requestedAction, runReport)
+	runReport.FinishHistory()
+	return result, err
+}
+
+func processManagedItemRun(cfg config.Configuration, requestedItem, requestedAction string, runReport *report.Report) (managedrun.ItemRunResult, error) {
 	ctx, err := prepareManagedExecution(cfg, runReport)
 	if err != nil {
 		runReport.RunErrorCode = "repository_preparation_failed"

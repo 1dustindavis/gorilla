@@ -163,29 +163,35 @@ func TestHelperProcess(t *testing.T) {
 	os.Exit(0)
 }
 
-func fakeCheckStatus(catalogItem catalog.Item, installType string, cachePath string, _ string) (install bool, checkErr error) {
+func fixedDecision(needed bool) func(catalog.Item, string, string, string) (status.Observation, error) {
+	return func(catalog.Item, string, string, string) (status.Observation, error) {
+		return status.Observation{ActionNeeded: needed}, nil
+	}
+}
+
+func fakeCheckStatus(catalogItem catalog.Item, installType string, cachePath string, _ string) (status.Observation, error) {
 	// Catch special names used in tests
 	if catalogItem.DisplayName == statusActionNoError {
 		gorillalog.Warn("Running Development Tests!")
 		gorillalog.Warn(catalogItem.DisplayName)
-		return true, nil
+		return status.Observation{ActionNeeded: true}, nil
 	} else if catalogItem.DisplayName == statusNoActionNoError {
 		gorillalog.Warn("Running Development Tests!")
 		gorillalog.Warn(catalogItem.DisplayName)
-		return false, nil
+		return status.Observation{}, nil
 	} else if catalogItem.DisplayName == statusActionError {
 		gorillalog.Warn("Running Development Tests!")
 		gorillalog.Warn(catalogItem.DisplayName)
-		return true, fmt.Errorf("testing %v", catalogItem.DisplayName)
+		return status.Observation{ActionNeeded: true}, fmt.Errorf("testing %v", catalogItem.DisplayName)
 	} else if catalogItem.DisplayName == statusNoActionError {
 		gorillalog.Warn("Running Development Tests!")
 		gorillalog.Warn(catalogItem.DisplayName)
-		return false, fmt.Errorf("testing %v", catalogItem.DisplayName)
+		return status.Observation{}, fmt.Errorf("testing %v", catalogItem.DisplayName)
 	}
 
 	fmt.Println(catalogItem.DisplayName)
 	fmt.Println(installType)
-	return false, nil
+	return status.Observation{}, nil
 }
 
 // TestRunCommand verifies that the command and it's arguments are processed correctly
@@ -709,13 +715,13 @@ func TestInstallResultReportsStructuredOutcomes(t *testing.T) {
 	item := msiItem
 	item.DisplayName = "Example"
 
-	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return false, nil }
+	statusCheckStatus = fixedDecision(false)
 	result := InstallResult(item, "install", "https://example.com/", "testdata/", false)
 	if result.Outcome != OutcomeAlreadyCurrent || result.ErrorCode != "" || result.Message != "Item not needed" {
 		t.Fatalf("unexpected no-action result: %+v", result)
 	}
 
-	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
+	statusCheckStatus = fixedDecision(true)
 	installItemFunc = func(catalog.Item, string, string) (string, error) { return "", errors.New("exit code 1") }
 	result = InstallResult(item, "install", "https://example.com/", "testdata/", false)
 	if result.Outcome != OutcomeFailed || result.ErrorCode != "installer_failed" || !strings.Contains(result.Message, "exit code 1") {

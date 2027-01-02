@@ -277,8 +277,13 @@ func CheckStatus(catalogItem catalog.Item, installType, cachePath string) (actio
 
 // CheckStatusWithPackages also resolves repository-backed script checks.
 func CheckStatusWithPackages(catalogItem catalog.Item, installType, cachePath, urlPackages string) (bool, error) {
-	result, err := observe(catalogItem, installType, cachePath, urlPackages, false)
+	result, err := ObserveManaged(catalogItem, installType, cachePath, urlPackages)
 	return result.ActionNeeded, err
+}
+
+// ObserveManaged preserves the managed decision for multiple registry matches.
+func ObserveManaged(item catalog.Item, action, cachePath, urlPackages string) (Observation, error) {
+	return observe(item, action, cachePath, urlPackages, false)
 }
 
 // Observe runs the same selected check used by CheckStatus and also returns the

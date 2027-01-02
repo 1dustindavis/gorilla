@@ -483,6 +483,7 @@ catalogs:
   - integration
 app_data_path: C:/ProgramData/gorilla-ui-e2e
 service_interval: 24h
+reporting_jsonl: true
 debug: true
 "@ | Set-Content -LiteralPath $configPath -NoNewline
 
@@ -500,6 +501,35 @@ debug: true
     Wait-ServiceState -Expected "Running"
 
     Invoke-TestPhase -Phase "healthy"
+    # Inspect the real LocalSystem writer while the service is idle.
+    $reportDir = Join-Path $appDataPath 'reporting'
+    if (-not (Test-Path -LiteralPath (Join-Path $reportDir 'history.db') -PathType Leaf)) {
+        throw "Missing service history database"
+    }
+    $events = Get-Content -LiteralPath (Join-Path $reportDir 'events.jsonl') | ConvertFrom-Json
+    $removal = $events | Where-Object {
+        $_.event -eq 'item' -and $_.source -eq 'service' -and $_.scope -eq 'targeted' -and
+        $_.item_name -eq 'Ps1V1' -and $_.action -eq 'uninstall' -and $_.installer_started -eq 1
+    } | Select-Object -Last 1
+    if (!$removal -or !$removal.operation_id -or !$removal.seq) {
+        throw "Missing correlated removal in service reporting"
+    }
+    if ($env:GORILLA_OSQUERYI) {
+        $atc = Get-Content -LiteralPath (Join-Path $repoRoot 'examples/osquery/gorilla.conf') -Raw | ConvertFrom-Json
+        foreach ($table in $atc.auto_table_construction.PSObject.Properties) {
+            $table.Value.path = Join-Path $reportDir 'history.db'
+        }
+        $atcPath = Join-Path $root 'reporting-osquery.conf'
+        $atc | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $atcPath -Encoding utf8
+        $sql = "SELECT a.run_id, r.operation_id, a.outcome FROM gorilla_activity a JOIN gorilla_runs r USING(run_id) WHERE a.source='service' AND a.scope='targeted' AND a.item_name='Ps1V1' AND a.action='uninstall' AND a.installer_started='1' AND r.state='complete'"
+        $json = & $env:GORILLA_OSQUERYI "--config_path=$atcPath" --json $sql
+        if ($LASTEXITCODE -ne 0) { throw "osquery service history query failed" }
+        $rows = $json | ConvertFrom-Json
+        $matching = $rows | Where-Object {
+            $_.run_id -eq $removal.run_id -and $_.operation_id -eq $removal.operation_id -and $_.outcome -eq $removal.outcome
+        }
+        if (!$matching) { throw "Missing committed service history result through osquery" }
+    }
     Assert-OneTimeRemovalSurvivesScheduledRun
 
     # The unavailable-service workflow deliberately terminates the real service process.

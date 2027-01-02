@@ -95,7 +95,7 @@ func TestMSIRestartHandling(t *testing.T) {
 		installItemFunc, uninstallItemFunc = oldInstall, oldRemove
 	})
 	installItemFunc, uninstallItemFunc = installItemResult, uninstallItemResult
-	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
+	statusCheckStatus = fixedDecision(true)
 	for _, tc := range []struct {
 		name, action string
 		exit         error
@@ -141,7 +141,7 @@ func TestMSIRestartHandling(t *testing.T) {
 			if tc.failure != "" {
 				want = OutcomeFailed
 			}
-			if got.Outcome != want || got.Restart != tc.restart || got.ErrorCode != tc.failure || post != tc.post || marked != (tc.restart != "") {
+			if !got.Evidence.Started || got.Outcome != want || got.Restart != tc.restart || got.ErrorCode != tc.failure || post != tc.post || marked != (tc.restart != "") {
 				t.Fatalf("result=%+v post=%v marked=%v", got, post, marked)
 			}
 		})

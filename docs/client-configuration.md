@@ -32,6 +32,7 @@ HTTP and HTTPS downloads time out after 60 seconds without receiving data. There
   If Gorilla cannot open `gorilla.log`, it warns on stderr, continues the run and retries file logging on the next run. The working directory must still be usable.
   Package downloads enter the cache only after their hash matches. A failed download leaves the previous cached file alone.
   Gorilla writes the latest [run report](#run-report) to `GorillaReport.json` in this directory.
+- `reporting_jsonl`: Set to `true` to export activity for file collectors. Defaults to `false`. [Local SQLite history and osquery](reporting.md) work independently of this option.
 - `service_interval`: Interval between service runs in Go duration format, such as `30m`, `1h`, or `2h`. Defaults to `1h`.
 - `auth_user` and `auth_pass`: Optional HTTP Basic Authentication credentials.
 - `tls_auth`: Enables mutual TLS when `true`.

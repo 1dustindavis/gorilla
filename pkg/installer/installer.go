@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/1dustindavis/gorilla/pkg/catalog"
 	"github.com/1dustindavis/gorilla/pkg/download"
@@ -25,7 +26,7 @@ var (
 
 	// These abstractions allows us to override when testing
 	execCommand       = exec.Command
-	statusCheckStatus = status.CheckStatusWithPackages
+	statusCheckStatus = status.ObserveManaged
 	findBlockingApp   = runningBlockingApp
 	runCommand        = runCMD
 )
@@ -59,9 +60,19 @@ type Result struct {
 	Restart   Restart
 	ErrorCode string
 	Message   string
+	Evidence  Evidence `json:"-"`
+}
+
+// Evidence describes the original managed check and execution, before any UI verification.
+type Evidence struct {
+	Observation status.Observation
+	Blocker     string
+	Started     bool
+	Duration    time.Duration
 }
 
 type executionError struct {
+	blocker string
 	code    string
 	message string
 }
@@ -591,7 +602,7 @@ func checkBlockingApps(apps []string) error {
 		return executionError{code: "blocking_app_check_failed", message: fmt.Sprintf("Unable to check blocking apps: %v", err)}
 	}
 	if app != "" {
-		return executionError{code: CodeBlockingAppRunning, message: fmt.Sprintf("%q is running", app)}
+		return executionError{code: CodeBlockingAppRunning, blocker: filepath.Base(app), message: fmt.Sprintf("%q is running", app)}
 	}
 	return nil
 }
@@ -604,6 +615,10 @@ func (r Result) actionError(err error) Result {
 	}
 	r.ErrorCode = resultErrorCode(err, fallback)
 	if r.ErrorCode == CodeBlockingAppRunning {
+		var blocked executionError
+		if errors.As(err, &blocked) {
+			r.Evidence.Blocker = blocked.blocker
+		}
 		r.Outcome = OutcomeSkipped
 		r.Message = fmt.Sprintf("Skipping %s of %q this run because %v", r.Action, r.ItemName, err)
 		gorillalog.Info(r.Message)
@@ -615,6 +630,13 @@ func (r Result) actionError(err error) Result {
 	return r
 }
 
+// Only the final command returns its exit error directly. Preparation errors
+// (including a failed Chocolatey search) and failures to start are not launches.
+func actionStarted(err error) bool {
+	_, exited := err.(interface{ ExitCode() int })
+	return err == nil || exited
+}
+
 // Install determines if action needs to be taken on a item and then
 // calls the appropriate function to install or uninstall
 func Install(item catalog.Item, installerType, urlPackages, cachePath string, checkOnly bool) string {
@@ -624,7 +646,14 @@ func Install(item catalog.Item, installerType, urlPackages, cachePath string, ch
 // InstallResult determines whether action is needed, executes it when needed,
 // and reports a structured per-item outcome. Install remains as a compatibility
 // wrapper for existing CLI callers.
-func InstallResult(item catalog.Item, installerType, urlPackages, cachePath string, checkOnly bool) Result {
+func InstallResult(item catalog.Item, installerType, urlPackages, cachePath string, checkOnly bool) (out Result) {
+	start := time.Now()
+	var evidence Evidence
+	defer func() {
+		evidence.Duration = time.Since(start)
+		evidence.Blocker = out.Evidence.Blocker
+		out.Evidence = evidence
+	}()
 	result := Result{ItemName: item.DisplayName, Action: installerType}
 	// Reject mixed removal methods before checking status or preparing files.
 	if installerType == "uninstall" {
@@ -633,7 +662,8 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 		}
 	}
 	// Check the status and determine if any action is needed for this item
-	actionNeeded, err := statusCheckStatus(item, installerType, cachePath, urlPackages)
+	obs, err := statusCheckStatus(item, installerType, cachePath, urlPackages)
+	evidence.Observation = obs
 	if err != nil {
 		msg := fmt.Sprint("Unable to check status: ", err)
 		gorillalog.Warn(msg)
@@ -641,7 +671,7 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 	}
 
 	// If no action is needed, return
-	if !actionNeeded {
+	if !obs.ActionNeeded {
 		return Result{ItemName: item.DisplayName, Action: installerType, Outcome: OutcomeAlreadyCurrent, Message: "Item not needed"}
 	}
 
@@ -701,6 +731,7 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 			} else {
 				_, err = installItemFunc(item, urlPackages+item.Installer.Location, cachePath)
 			}
+			evidence.Started = actionStarted(err)
 			if err = result.handleMSIExit(item.Installer.Type, err); err != nil {
 				return result.actionError(err)
 			}
@@ -736,6 +767,7 @@ func InstallResult(item catalog.Item, installerType, urlPackages, cachePath stri
 			} else {
 				_, err = uninstallItemFunc(item, urlPackages+item.Uninstaller.Location, cachePath)
 			}
+			evidence.Started = actionStarted(err)
 			if err = result.handleMSIExit(item.Uninstaller.Type, err); err != nil {
 				return result.actionError(err)
 			}

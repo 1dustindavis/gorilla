@@ -33,5 +33,5 @@ jobs:
             throw 'Unexpected osquery archive hash'
           }
           Expand-Archive $archive -DestinationPath $env:RUNNER_TEMP
-          $env:GORILLA_OSQUERYI = Join-Path $env:RUNNER_TEMP 'osquery-5.24.1.windows_x86_64\Program Files\osquery\osqueryi.exe'
-          go test -v -count=1 ./integration/windows/sqlite
+          $dir = Join-Path $env:RUNNER_TEMP 'osquery-5.24.1.windows_x86_64\Program Files\osquery'
+          ./integration/windows/sqlite/run.ps1 -OsqueryDir $dir

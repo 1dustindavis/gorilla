@@ -1,200 +1,243 @@
 //go:build windows
 
-// Exercise the Windows SQLite API without linking a driver into Gorilla.
 package sqlite
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
-	"unsafe"
-
-	"golang.org/x/sys/windows"
 )
-
-var sqlite = windows.NewLazySystemDLL("winsqlite3.dll")
-
-const (
-	sqliteRow       = 100
-	sqliteDone      = 101
-	sqliteTransient = ^uintptr(0) // SQLite copies the bound bytes during the call.
-)
-
-type database uintptr
-
-func openDB(t *testing.T, path string) database {
-	t.Helper()
-	name, err := windows.BytePtrFromString(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var db database
-	rc, _, _ := sqlite.NewProc("sqlite3_open").Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&db)))
-	if db != 0 {
-		t.Cleanup(func() {
-			if rc, _, _ := sqlite.NewProc("sqlite3_close").Call(uintptr(db)); rc != 0 {
-				t.Errorf("sqlite3_close returned %d", rc)
-			}
-		})
-	}
-	if rc != 0 {
-		t.Fatalf("sqlite3_open returned %d", rc)
-	}
-	return db
-}
-
-// Only fixed SQL goes through exec. Bind all application data in prepared statements.
-func (db database) exec(t *testing.T, sql string) {
-	t.Helper()
-	query, err := windows.BytePtrFromString(sql)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rc, _, _ := sqlite.NewProc("sqlite3_exec").Call(uintptr(db), uintptr(unsafe.Pointer(query)), 0, 0, 0)
-	if rc != 0 {
-		t.Fatalf("sqlite3_exec returned %d for %s", rc, sql)
-	}
-}
-
-// Run one statement with text parameters. Queries here return one integer.
-func (db database) statement(t *testing.T, sql string, args ...string) int {
-	t.Helper()
-	query, err := windows.BytePtrFromString(sql)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stmt uintptr
-	rc, _, _ := sqlite.NewProc("sqlite3_prepare_v2").Call(uintptr(db), uintptr(unsafe.Pointer(query)), ^uintptr(0), uintptr(unsafe.Pointer(&stmt)), 0)
-	if rc != 0 {
-		t.Fatalf("sqlite3_prepare_v2 returned %d for %s", rc, sql)
-	}
-	defer sqlite.NewProc("sqlite3_finalize").Call(stmt)
-	for i, arg := range args {
-		value, err := windows.BytePtrFromString(arg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rc, _, _ := sqlite.NewProc("sqlite3_bind_text").Call(stmt, uintptr(i+1), uintptr(unsafe.Pointer(value)), uintptr(len(arg)), sqliteTransient)
-		if rc != 0 {
-			t.Fatalf("sqlite3_bind_text returned %d", rc)
-		}
-	}
-	rc, _, _ = sqlite.NewProc("sqlite3_step").Call(stmt)
-	switch rc {
-	case sqliteRow:
-		n, _, _ := sqlite.NewProc("sqlite3_column_int").Call(stmt, 0)
-		return int(n)
-	case sqliteDone:
-		return 0
-	default:
-		t.Fatalf("sqlite3_step returned %d for %s", rc, sql)
-		return 0
-	}
-}
 
 const item = "O'Brien – 東京"
 
-func createHistory(t *testing.T, path string) database {
-	t.Helper()
-	db := openDB(t, path)
-	db.exec(t, `PRAGMA journal_mode=WAL;
-		CREATE TABLE runs(id INTEGER PRIMARY KEY, scope TEXT);
-		CREATE TABLE results(run_id INTEGER REFERENCES runs(id) ON DELETE CASCADE, item TEXT);
-		INSERT INTO runs VALUES(1,'full');
-		PRAGMA user_version=1;`)
-	db.statement(t, "INSERT INTO results VALUES(1,?)", item)
+var modes = []string{"delete", "wal"}
 
-	db.exec(t, `PRAGMA foreign_keys=ON;
-		BEGIN;
-		ALTER TABLE results ADD COLUMN outcome TEXT DEFAULT 'unknown';
-		CREATE VIEW gorilla_items AS
-			SELECT item, outcome FROM results
-			WHERE run_id=(SELECT max(id) FROM runs WHERE scope='full');
-		PRAGMA user_version=2;
-		COMMIT;`)
-	if db.statement(t, "SELECT count(*) FROM pragma_journal_mode WHERE journal_mode='wal'") != 1 {
-		t.Fatal("WAL mode unavailable")
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
+}
+
+func connect(t *testing.T, path string) database {
+	t.Helper()
+	db, err := open(path)
+	must(t, err)
+	t.Cleanup(func() {
+		if err := db.close(); err != nil {
+			t.Error(err)
+		}
+	})
 	return db
 }
 
-func TestNativeSQLite(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "Gorilla.db")
-	db := createHistory(t, path)
-	reader := openDB(t, path)
-	if reader.statement(t, "PRAGMA user_version") != 2 ||
-		reader.statement(t, "SELECT count(*) FROM gorilla_items WHERE item=? AND outcome='unknown'", item) != 1 {
-		t.Fatal("schema upgrade lost the previous result")
+func journal(t *testing.T, db database, mode string) {
+	t.Helper()
+	if mode != "delete" && mode != "wal" {
+		t.Fatal(mode)
 	}
+	must(t, db.exec("PRAGMA journal_mode="+mode))
+	var rows []result
+	must(t, db.run("SELECT journal_mode,'',NULL FROM pragma_journal_mode", &rows))
+	if len(rows) != 1 || rows[0].Item != mode {
+		t.Fatalf("journal mode %v, wanted %s", rows, mode)
+	}
+}
 
-	db.exec(t, "BEGIN; DELETE FROM runs; ROLLBACK;")
-	db.exec(t, "BEGIN; INSERT INTO runs VALUES(2,'full');")
-	db.statement(t, "INSERT INTO results VALUES(2,?,?)", item, "skipped")
-	if reader.statement(t, "SELECT count(*) FROM gorilla_items WHERE outcome='unknown'") != 1 {
-		t.Fatal("reader lost the committed result during a write")
+func expect(t *testing.T, db database, want ...result) {
+	t.Helper()
+	got, err := db.items()
+	must(t, err)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
-	db.exec(t, `COMMIT;
-		INSERT INTO runs VALUES(3,'targeted'),(4,'targeted');
-		INSERT INTO results VALUES(3,'Other','succeeded'),(4,'Another','skipped');
-		-- Keep the latest full run even when both recent runs were targeted.
-		DELETE FROM runs
-		WHERE id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT 2)
-		  AND id IS NOT (SELECT max(id) FROM runs WHERE scope='full');`)
-	if reader.statement(t, "SELECT count(*) FROM results") != 3 ||
-		reader.statement(t, "SELECT count(*) FROM results WHERE run_id=1") != 0 ||
-		reader.statement(t, "SELECT count(*) FROM gorilla_items WHERE item=? AND outcome='skipped'", item) != 1 {
-		t.Fatal("retention or targeted work changed the full-run snapshot")
+}
+
+const prune = `DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT 2)
+ AND id IS NOT (SELECT max(id) FROM runs WHERE scope='full')`
+
+func TestNativeSQLite(t *testing.T) {
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "Gorilla.db")
+			db := connect(t, path)
+			journal(t, db, mode)
+			must(t, db.exec(schema+"INSERT INTO runs VALUES(1,'full'); INSERT INTO results VALUES(1,'Old','unknown');"))
+			must(t, db.migrate())
+			reader := connect(t, path)
+			expect(t, reader, result{"Old", "unknown", nil})
+			target := "1.0"
+			current := result{item, "skipped", &target}
+			must(t, db.save([]result{current}))
+			must(t, db.exec(`INSERT INTO runs VALUES(3,'targeted'),(4,'targeted');
+ INSERT INTO results VALUES(3,'Other','succeeded',NULL),(4,'Another','skipped',NULL);`))
+			expect(t, reader, current)
+			must(t, db.exec(prune))
+			expect(t, reader, current)
+			var counts []result
+			must(t, reader.run("SELECT run_id,count(*),NULL FROM results GROUP BY run_id ORDER BY run_id", &counts))
+			if !reflect.DeepEqual(counts, []result{{"2", "1", nil}, {"3", "1", nil}, {"4", "1", nil}}) {
+				t.Fatalf("retained %v", counts)
+			}
+		})
 	}
 }
 
 func TestOsqueryATC(t *testing.T) {
 	shell := os.Getenv("GORILLA_OSQUERYI")
 	if shell == "" {
-		t.Skip("set GORILLA_OSQUERYI to the path of osqueryi.exe")
+		t.Skip("set GORILLA_OSQUERYI to osqueryi.exe")
 	}
-	dir := t.TempDir()
-	path := filepath.Join(dir, "Gorilla.db")
-	config := filepath.Join(dir, "osquery.conf")
-	quotedPath, err := json.Marshal(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data := `{"auto_table_construction":{"gorilla_items":{
-		"path":` + string(quotedPath) + `,
-		"columns":["item","outcome"],"query":"SELECT item, outcome FROM gorilla_items"
-	}}}`
-	if err := os.WriteFile(config, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
-
-	check := func(t *testing.T, want string) {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, shell, "--config_path="+config, "--json", "SELECT item, outcome FROM gorilla_items;")
-		out, err := cmd.Output()
-		if err != nil {
-			if exit, ok := err.(*exec.ExitError); ok {
-				t.Logf("osqueryi stderr: %s", exit.Stderr)
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "Gorilla.db")
+			config := filepath.Join(dir, "osquery.conf")
+			quoted, err := json.Marshal(path)
+			must(t, err)
+			data := `{"auto_table_construction":{"gorilla_items":{
+ "path":` + string(quoted) + `,"columns":["item","outcome"],"query":"SELECT item,outcome FROM gorilla_items"}}}`
+			must(t, os.WriteFile(config, []byte(data), 0600))
+			check := func(t *testing.T, want string) {
+				t.Helper()
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, shell, "--config_path="+config, "--verbose", "--json", "SELECT item,outcome FROM gorilla_items;")
+				var stderr strings.Builder
+				cmd.Stderr = &stderr
+				out, err := cmd.Output()
+				t.Logf("immutable retry: %t", strings.Contains(stderr.String(), "immutable=1"))
+				var rows []result
+				if err != nil || json.Unmarshal(out, &rows) != nil || !reflect.DeepEqual(rows, []result{{item, want, nil}}) {
+					t.Fatalf("wanted %q, got %s (%v) %s", want, out, err, stderr.String())
+				}
 			}
-			t.Fatal(err)
-		}
-		var rows []struct{ Item, Outcome string }
-		if err := json.Unmarshal(out, &rows); err != nil || len(rows) != 1 || rows[0].Item != item || rows[0].Outcome != want {
-			t.Fatalf("wanted %q for %q, got %s (%v)", want, item, out, err)
-		}
+			t.Run("writer open", func(t *testing.T) {
+				db := connect(t, path)
+				journal(t, db, mode)
+				must(t, db.migrate())
+				must(t, db.save([]result{{item, "unknown", nil}}))
+				must(t, db.exec("BEGIN; UPDATE results SET outcome='succeeded'"))
+				check(t, "unknown")
+				must(t, db.exec("COMMIT"))
+				check(t, "succeeded")
+			})
+			check(t, "succeeded")
+		})
 	}
+}
 
-	t.Run("writer open", func(t *testing.T) {
-		db := createHistory(t, path)
-		db.exec(t, "BEGIN; UPDATE results SET outcome='succeeded';")
-		check(t, "unknown")
-		db.exec(t, "COMMIT;")
-		check(t, "succeeded")
+func TestFailures(t *testing.T) {
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "Gorilla.db")
+			db := connect(t, path)
+			journal(t, db, mode)
+			must(t, db.migrate())
+			old := result{item, "blocked", nil}
+			must(t, db.save([]result{old}))
+			other := connect(t, path)
+			must(t, other.exec("BEGIN EXCLUSIVE"))
+			start := time.Now()
+			err := db.save(nil)
+			if !errors.Is(err, code(5)) || time.Since(start) > 3*time.Second {
+				t.Fatalf("expected bounded SQLITE_BUSY, got %v", err)
+			}
+			must(t, other.exec("ROLLBACK"))
+			expect(t, db, old)
+
+			// Fail after the first insert and verify the whole run rolls back.
+			if err := db.save([]result{old, {Item: "bad\x00name"}}); err == nil {
+				t.Fatal("accepted embedded NUL")
+			}
+			expect(t, db, old)
+			// Cap SQLite at its current page count instead of filling the runner disk.
+			must(t, db.exec("PRAGMA max_page_count=1"))
+			if err := db.save([]result{{Item: strings.Repeat("x", 1<<20)}}); !errors.Is(err, code(13)) {
+				t.Fatalf("expected SQLITE_FULL, got %v", err)
+			}
+			must(t, db.exec("PRAGMA max_page_count=1000000"))
+			expect(t, db, old)
+			must(t, db.exec("PRAGMA user_version=99"))
+			if !errors.Is(db.migrate(), errNewer) {
+				t.Fatal("accepted newer schema")
+			}
+			expect(t, db, old)
+			must(t, db.exec("PRAGMA user_version=2"))
+			must(t, db.save(nil))
+			expect(t, db)
+		})
+	}
+}
+
+func TestInvalidFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "Gorilla.db")
+	bad := strings.Repeat("broken", 100)
+	must(t, os.WriteFile(path, []byte(bad), 0600))
+	db := connect(t, path)
+	if !errors.Is(db.migrate(), code(26)) {
+		t.Fatal("expected SQLITE_NOTADB")
+	}
+	data, err := os.ReadFile(path)
+	must(t, err)
+	if string(data) != bad {
+		t.Fatal("overwrote invalid database")
+	}
+}
+
+func TestDeniedWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "Gorilla.db")
+	old := result{item, "blocked", nil}
+	t.Run("setup", func(t *testing.T) {
+		db := connect(t, path)
+		must(t, db.migrate())
+		must(t, db.save([]result{old}))
 	})
-	check(t, "succeeded")
+	must(t, os.Chmod(path, 0400))
+	t.Run("read only", func(t *testing.T) {
+		db := connect(t, path)
+		if err := db.save(nil); !errors.Is(err, code(8)) {
+			t.Fatalf("expected SQLITE_READONLY, got %v", err)
+		}
+		expect(t, db, old)
+	})
+	must(t, os.Chmod(path, 0600))
+	must(t, connect(t, path).save(nil))
+}
+
+func TestCrash(t *testing.T) {
+	if path := os.Getenv("GORILLA_SQLITE_CRASH_FIXTURE"); path != "" {
+		db := connect(t, path)
+		must(t, db.exec("PRAGMA cache_size=5; BEGIN; DELETE FROM runs; INSERT INTO runs VALUES(2,'full'); INSERT INTO results VALUES(2,zeroblob(1048576),'partial',NULL);"))
+		os.Exit(42) // leave dirty pages and no sqlite3_close
+	}
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "Gorilla.db")
+			old := result{item, "blocked", nil}
+			t.Run("setup", func(t *testing.T) {
+				db := connect(t, path)
+				journal(t, db, mode)
+				must(t, db.migrate())
+				must(t, db.save([]result{old}))
+			})
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCrash$")
+			cmd.Env = append(os.Environ(), fmt.Sprintf("GORILLA_SQLITE_CRASH_FIXTURE=%s", path))
+			if out, err := cmd.CombinedOutput(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 42 {
+				t.Fatalf("child: %s %v", out, err)
+			}
+			db := connect(t, path)
+			expect(t, db, old)
+			must(t, db.save(nil))
+			expect(t, db)
+		})
+	}
 }

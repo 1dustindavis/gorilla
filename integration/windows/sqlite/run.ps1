@@ -108,7 +108,7 @@ try {
     $env:GORILLA_SQLITE_SCALE = $root
     Copy-Item "$OsqueryDir\osqueryd\osqueryd.exe" $daemon
     go test -c -o $writer ./integration/windows/sqlite
-    & $writer -test.v
+    & $writer '-test.v' '-test.timeout=5m'
     foreach ($db in Get-ChildItem $root -Filter '*.db') {
         $items = [int]($db.BaseName.Split('-')[1])
         $runs = if ($items -eq 1000) { 1000 } else { 2160 }

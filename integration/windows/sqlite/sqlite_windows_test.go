@@ -99,7 +99,8 @@ func TestOsqueryATC(t *testing.T) {
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
-			path := filepath.Join(dir, "Gorilla.db")
+			dataDir := t.TempDir()
+			path := filepath.Join(dataDir, "Gorilla.db")
 			config := filepath.Join(dir, "osquery.conf")
 			quoted, err := json.Marshal(path)
 			must(t, err)
@@ -131,6 +132,21 @@ func TestOsqueryATC(t *testing.T) {
 				check(t, "succeeded")
 			})
 			check(t, "succeeded")
+			// A restricted reader cannot recreate WAL sidecars after close.
+			t.Run("read-only directory", func(t *testing.T) {
+				acl := func(args ...string) {
+					t.Helper()
+					if out, err := exec.CommandContext(t.Context(), "icacls.exe", append([]string{dataDir}, args...)...).CombinedOutput(); err != nil {
+						t.Fatalf("icacls: %v %s", err, out)
+					}
+				}
+				acl("/deny", "*S-1-1-0:(OI)(CI)(WD,AD)")
+				defer acl("/remove:d", "*S-1-1-0")
+				if err := os.WriteFile(filepath.Join(dataDir, "probe"), nil, 0600); !os.IsPermission(err) {
+					t.Fatalf("expected denied write, got %v", err)
+				}
+				check(t, "succeeded")
+			})
 		})
 	}
 }

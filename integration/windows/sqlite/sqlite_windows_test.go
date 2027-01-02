@@ -132,7 +132,6 @@ func TestOsqueryATC(t *testing.T) {
 	}
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
-
 			dataDir := t.TempDir()
 			path := filepath.Join(dataDir, "Gorilla.db")
 			t.Run("writer open", func(t *testing.T) {
@@ -145,8 +144,7 @@ func TestOsqueryATC(t *testing.T) {
 				must(t, db.exec("COMMIT"))
 				checkATC(t, path, "succeeded")
 			})
-			checkATC(t, path, "succeeded")
-			// A restricted reader cannot recreate WAL sidecars after close.
+			// Check the restricted reader first. A normal read can recreate WAL sidecars.
 			t.Run("read-only directory", func(t *testing.T) {
 				acl := func(args ...string) {
 					t.Helper()
@@ -159,8 +157,14 @@ func TestOsqueryATC(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(dataDir, "probe"), nil, 0600); !os.IsPermission(err) {
 					t.Fatalf("expected denied write, got %v", err)
 				}
+				for _, suffix := range []string{"-wal", "-shm"} {
+					if _, err := os.Stat(path + suffix); !os.IsNotExist(err) {
+						t.Fatalf("expected no %s after close, got %v", suffix, err)
+					}
+				}
 				checkATC(t, path, "succeeded")
 			})
+			checkATC(t, path, "succeeded")
 		})
 	}
 }

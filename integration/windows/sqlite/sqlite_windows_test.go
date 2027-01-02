@@ -6,7 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,11 +44,10 @@ func journal(t *testing.T, db database, mode string) {
 	if mode != "delete" && mode != "wal" {
 		t.Fatal(mode)
 	}
-	must(t, db.exec("PRAGMA journal_mode="+mode))
-	var rows []result
-	must(t, db.run("SELECT journal_mode,'',NULL FROM pragma_journal_mode", &rows))
-	if len(rows) != 1 || rows[0].Item != mode {
-		t.Fatalf("journal mode %v, wanted %s", rows, mode)
+	got, err := db.scalar("PRAGMA journal_mode=" + mode)
+	must(t, err)
+	if got != mode {
+		t.Fatalf("journal mode %s, wanted %s", got, mode)
 	}
 }
 
@@ -82,12 +81,47 @@ func TestNativeSQLite(t *testing.T) {
 			expect(t, reader, current)
 			must(t, db.exec(prune))
 			expect(t, reader, current)
-			var counts []result
-			must(t, reader.run("SELECT run_id,count(*),NULL FROM results GROUP BY run_id ORDER BY run_id", &counts))
-			if !reflect.DeepEqual(counts, []result{{"2", "1", nil}, {"3", "1", nil}, {"4", "1", nil}}) {
-				t.Fatalf("retained %v", counts)
+			retained, err := reader.scalar("SELECT group_concat(run_id) FROM (SELECT run_id FROM results ORDER BY run_id)")
+			must(t, err)
+			if retained != "2,3,4" {
+				t.Fatalf("retained %s", retained)
 			}
 		})
+	}
+}
+
+func readATC(t *testing.T, path string) ([]result, error) {
+	t.Helper()
+	shell := os.Getenv("GORILLA_OSQUERYI")
+	dir := t.TempDir()
+	config := filepath.Join(dir, "osquery.conf")
+	quoted, err := json.Marshal(path)
+	must(t, err)
+	data := `{"auto_table_construction":{"gorilla_items":{
+ "path":` + string(quoted) + `,"columns":["item","outcome"],"query":"SELECT item,outcome FROM gorilla_items"}}}`
+	must(t, os.WriteFile(config, []byte(data), 0600))
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, shell, "--config_path="+config, "--verbose", "--json", "SELECT item,outcome FROM gorilla_items;")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	t.Logf("immutable retry: %t", strings.Contains(stderr.String(), "immutable=1"))
+	var rows []result
+	if err != nil {
+		t.Log(stderr.String())
+		return nil, err
+	}
+	err = json.Unmarshal(out, &rows)
+	return rows, err
+}
+
+func checkATC(t *testing.T, path, want string) {
+	t.Helper()
+	rows, err := readATC(t, path)
+	must(t, err)
+	if !reflect.DeepEqual(rows, []result{{item, want, nil}}) {
+		t.Fatalf("wanted %q, got %v", want, rows)
 	}
 }
 
@@ -98,40 +132,20 @@ func TestOsqueryATC(t *testing.T) {
 	}
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
-			dir := t.TempDir()
+
 			dataDir := t.TempDir()
 			path := filepath.Join(dataDir, "Gorilla.db")
-			config := filepath.Join(dir, "osquery.conf")
-			quoted, err := json.Marshal(path)
-			must(t, err)
-			data := `{"auto_table_construction":{"gorilla_items":{
- "path":` + string(quoted) + `,"columns":["item","outcome"],"query":"SELECT item,outcome FROM gorilla_items"}}}`
-			must(t, os.WriteFile(config, []byte(data), 0600))
-			check := func(t *testing.T, want string) {
-				t.Helper()
-				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-				defer cancel()
-				cmd := exec.CommandContext(ctx, shell, "--config_path="+config, "--verbose", "--json", "SELECT item,outcome FROM gorilla_items;")
-				var stderr strings.Builder
-				cmd.Stderr = &stderr
-				out, err := cmd.Output()
-				t.Logf("immutable retry: %t", strings.Contains(stderr.String(), "immutable=1"))
-				var rows []result
-				if err != nil || json.Unmarshal(out, &rows) != nil || !reflect.DeepEqual(rows, []result{{item, want, nil}}) {
-					t.Fatalf("wanted %q, got %s (%v) %s", want, out, err, stderr.String())
-				}
-			}
 			t.Run("writer open", func(t *testing.T) {
 				db := connect(t, path)
 				journal(t, db, mode)
 				must(t, db.migrate())
 				must(t, db.save([]result{{item, "unknown", nil}}))
 				must(t, db.exec("BEGIN; UPDATE results SET outcome='succeeded'"))
-				check(t, "unknown")
+				checkATC(t, path, "unknown")
 				must(t, db.exec("COMMIT"))
-				check(t, "succeeded")
+				checkATC(t, path, "succeeded")
 			})
-			check(t, "succeeded")
+			checkATC(t, path, "succeeded")
 			// A restricted reader cannot recreate WAL sidecars after close.
 			t.Run("read-only directory", func(t *testing.T) {
 				acl := func(args ...string) {
@@ -145,7 +159,7 @@ func TestOsqueryATC(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(dataDir, "probe"), nil, 0600); !os.IsPermission(err) {
 					t.Fatalf("expected denied write, got %v", err)
 				}
-				check(t, "succeeded")
+				checkATC(t, path, "succeeded")
 			})
 		})
 	}
@@ -187,6 +201,11 @@ func TestFailures(t *testing.T) {
 				t.Fatal("accepted newer schema")
 			}
 			expect(t, db, old)
+			version, err := db.scalar("PRAGMA user_version")
+			must(t, err)
+			if version != "99" {
+				t.Fatalf("rewrote newer version as %s", version)
+			}
 			must(t, db.exec("PRAGMA user_version=2"))
 			must(t, db.save(nil))
 			expect(t, db)
@@ -230,8 +249,8 @@ func TestDeniedWrite(t *testing.T) {
 }
 
 func TestCrash(t *testing.T) {
-	if path := os.Getenv("GORILLA_SQLITE_CRASH_FIXTURE"); path != "" {
-		db := connect(t, path)
+	if os.Getenv("GORILLA_SQLITE_CRASH_FIXTURE") == "1" {
+		db := connect(t, "Gorilla.db")
 		must(t, db.exec("PRAGMA cache_size=5; BEGIN; DELETE FROM runs; INSERT INTO runs VALUES(2,'full'); INSERT INTO results VALUES(2,zeroblob(1048576),'partial',NULL);"))
 		os.Exit(42) // leave dirty pages and no sqlite3_close
 	}
@@ -246,12 +265,22 @@ func TestCrash(t *testing.T) {
 				must(t, db.save([]result{old}))
 			})
 			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCrash$")
-			cmd.Env = append(os.Environ(), fmt.Sprintf("GORILLA_SQLITE_CRASH_FIXTURE=%s", path))
+			cmd.Dir = filepath.Dir(path)
+			cmd.Env = append(os.Environ(), "GORILLA_SQLITE_CRASH_FIXTURE=1")
 			if out, err := cmd.CombinedOutput(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 42 {
 				t.Fatalf("child: %s %v", out, err)
 			}
+			shell := os.Getenv("GORILLA_OSQUERYI")
+			if shell != "" {
+				// A read-only connection may be unable to recover a hot journal.
+				rows, err := readATC(t, path)
+				t.Logf("ATC before writer recovery: %.160v err=%v", rows, err)
+			}
 			db := connect(t, path)
 			expect(t, db, old)
+			if shell != "" {
+				checkATC(t, path, old.Outcome)
+			}
 			must(t, db.save(nil))
 			expect(t, db)
 		})

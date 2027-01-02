@@ -1,7 +1,7 @@
 //go:build windows
 
 // Test-only reporting store. Keep the native boundary limited to the operations
-// the writer needs. The only query result shape is the three-column item view.
+// the writer needs. Queries return either one scalar or the three-column item view.
 package sqlite
 
 import (
@@ -56,9 +56,18 @@ type result struct {
 	Target        *string
 }
 
+type output struct {
+	value string
+	rows  []result
+}
+
 // sqlite3_exec invokes this synchronously. Copy strings before returning.
 // Register a single callback because Windows callbacks live for the process.
-var collect = windows.NewCallbackCDecl(func(rows *[]result, n uintptr, values **byte, _ **byte) uintptr {
+var collect = windows.NewCallbackCDecl(func(out *output, n uintptr, values **byte, _ **byte) uintptr {
+	if n == 1 {
+		out.value = windows.BytePtrToString(*values)
+		return 0
+	}
 	if n != 3 {
 		return 1
 	}
@@ -68,30 +77,36 @@ var collect = windows.NewCallbackCDecl(func(rows *[]result, n uintptr, values **
 		s := windows.BytePtrToString(v[2])
 		r.Target = &s
 	}
-	*rows = append(*rows, r)
+	out.rows = append(out.rows, r)
 	return 0
 })
 
 // Only fixture SQL goes through exec. Application values use insert below.
 func (db database) exec(sql string) error { return db.run(sql, nil) }
 
-func (db database) run(sql string, rows *[]result) error {
+func (db database) run(sql string, out *output) error {
 	query, err := windows.BytePtrFromString(sql)
 	if err != nil {
 		return err
 	}
 	var cb uintptr
-	if rows != nil {
+	if out != nil {
 		cb = collect
 	}
-	rc, _, _ := sqlite.NewProc("sqlite3_exec").Call(uintptr(db), uintptr(unsafe.Pointer(query)), cb, uintptr(unsafe.Pointer(rows)), 0)
+	rc, _, _ := sqlite.NewProc("sqlite3_exec").Call(uintptr(db), uintptr(unsafe.Pointer(query)), cb, uintptr(unsafe.Pointer(out)), 0)
 	return status("exec", rc)
 }
 
 func (db database) items() ([]result, error) {
-	var rows []result
-	err := db.run("SELECT item,outcome,target FROM gorilla_items ORDER BY item", &rows)
-	return rows, err
+	var out output
+	err := db.run("SELECT item,outcome,target FROM gorilla_items ORDER BY item", &out)
+	return out.rows, err
+}
+
+func (db database) scalar(sql string) (string, error) {
+	var out output
+	err := db.run(sql, &out)
+	return out.value, err
 }
 
 func (db database) insert(r result) error {
@@ -107,8 +122,8 @@ func (db database) insert(r result) error {
 	defer sqlite.NewProc("sqlite3_finalize").Call(stmt)
 	for i, arg := range []*string{&r.Item, &r.Outcome, r.Target} {
 		if arg == nil {
-			continue
-		} // unbound parameters are NULL
+			continue // unbound parameters are NULL
+		}
 		value, err := windows.BytePtrFromString(*arg)
 		if err != nil {
 			return err
@@ -155,14 +170,14 @@ var errNewer = errors.New("newer reporting schema")
 
 func (db database) migrate() error {
 	return db.transaction(func() error {
-		var versions []result
-		if err := db.run("SELECT user_version,'',NULL FROM pragma_user_version", &versions); err != nil {
+		version, err := db.scalar("PRAGMA user_version")
+		if err != nil {
 			return err
 		}
-		if len(versions) != 1 {
+		if version == "" {
 			return errors.New("missing schema version")
 		}
-		switch versions[0].Item {
+		switch version {
 		case "0":
 			if err := db.exec(schema); err != nil {
 				return err

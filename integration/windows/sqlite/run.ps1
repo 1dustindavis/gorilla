@@ -19,14 +19,15 @@ function Invoke-Writer($mode, $stage) {
         foreach ($i in 1..30) {
             Start-Sleep 1
             $task = Get-ScheduledTaskInfo -TaskName $id
-            if ($task.LastRunTime.Year -gt 2000 -and (Get-ScheduledTask $id).State -eq 'Ready') {
+            if ($task.LastRunTime.Year -gt 2000 -and (Get-ScheduledTask -TaskName $id).State -eq 'Ready') {
                 if ($task.LastTaskResult) { throw "Writer $stage exited $($task.LastTaskResult)" }
                 return
             }
         }
+        Stop-ScheduledTask -TaskName $id
         throw "Writer timed out during $stage"
     } finally {
-        Unregister-ScheduledTask $id -Confirm:$false
+        Unregister-ScheduledTask -TaskName $id -Confirm:$false
     }
 }
 
@@ -55,7 +56,7 @@ function Test-ServiceReader($mode) {
             query = 'SELECT item,outcome,target FROM gorilla_items'
         }}
         schedule = @{ probe = @{
-            query = "SELECT coalesce(max(outcome),'missing') AS stage FROM gorilla_items"
+            query = "SELECT CASE WHEN count(*)=0 THEN 'missing' WHEN count(*)=1 AND min(item)='Browser' THEN min(outcome) ELSE 'invalid' END AS stage FROM gorilla_items"
             interval = 2
             snapshot = $true
         }}
@@ -93,13 +94,22 @@ function Measure-Query($db, $table, $sql, $expected) {
     $proc = Start-Process $env:GORILLA_OSQUERYI -ArgumentList "--config_path=`"$config`" --json `"$sql`"" -RedirectStandardOutput "$root\rows.json" -NoNewWindow -PassThru
     $peak = 0
     while (!$proc.WaitForExit(10)) {
-        $proc.Refresh()
-        $peak = [Math]::Max([long]$peak, $proc.PeakWorkingSet64)
+        if ($timer.Elapsed.TotalSeconds -gt 90) {
+            $proc.Kill()
+            throw "osqueryi timed out on $db"
+        }
+        try {
+            $proc.Refresh()
+            $peak = [Math]::Max([long]$peak, $proc.PeakWorkingSet64)
+        } catch {
+            if (!$proc.HasExited) { throw }
+        }
     }
+    $proc.WaitForExit()
     $timer.Stop()
     $rows = Get-Content "$root\rows.json" -Raw | ConvertFrom-Json
     if ($proc.ExitCode -ne 0 -or $rows.n -ne "$expected" -or !$peak) { throw "Invalid measurement for $table on $db" }
-    Write-Host "$($db.BaseName) $($db.Length) bytes $table rows=$expected elapsed=$($timer.ElapsedMilliseconds)ms peak=$([Math]::Round($peak/1MB,1))MiB"
+    Write-Host "$($db.BaseName) closedDB=$($db.Length)B $table rows=$expected osqueryi=$($timer.ElapsedMilliseconds)ms sampledPeak=$([Math]::Round($peak/1MB,1))MiB"
 }
 
 New-Item $root -ItemType Directory | Out-Null
@@ -113,7 +123,11 @@ try {
         $items = [int]($db.BaseName.Split('-')[1])
         $runs = if ($items -eq 1000) { 1000 } else { 2160 }
         Measure-Query $db gorilla_items 'SELECT count(*) AS n FROM probe' $items
-        Measure-Query $db results "SELECT count(*) AS n FROM probe WHERE item='Managed app 0001' AND outcome='failed'" ([Math]::Floor($runs/100))
+        # Compare the same question with the outcome filter outside vs inside ATC.
+        $query = "SELECT count(*) AS n FROM probe WHERE item='Managed app 0001' AND outcome='failed'"
+        $expected = [Math]::Floor($runs/100)
+        Measure-Query $db results $query $expected
+        Measure-Query $db "results WHERE outcome='failed'" $query $expected
     }
     foreach ($mode in 'delete','wal') {
         Write-Host "Testing osqueryd with $mode"

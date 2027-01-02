@@ -37,6 +37,20 @@ func TestServiceWriter(t *testing.T) {
 	must(t, db.save([]result{{"Browser", *phase, nil}}))
 }
 
+// Include any journal and shared memory files present at this instant.
+func diskBytes(t *testing.T, path string) int64 {
+	var n int64
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		info, err := os.Stat(path + suffix)
+		if os.IsNotExist(err) && suffix != "" {
+			continue
+		}
+		must(t, err)
+		n += info.Size()
+	}
+	return n
+}
+
 func TestHistoryScale(t *testing.T) {
 	root := os.Getenv("GORILLA_SQLITE_SCALE")
 	if root == "" {
@@ -62,7 +76,7 @@ func TestHistoryScale(t *testing.T) {
  INSERT INTO results SELECT id,printf('Managed app %%04d',i),
  CASE WHEN (i+id)%%100=0 THEN 'failed' ELSE 'already_current' END,
  '126.0.6478.114','126.0.6478.113',i*10 FROM runs CROSS JOIN apps;
- COMMIT;`, size.runs+size.runs/10, size.items)))
+ COMMIT;`, size.runs+size.runs/10-1, size.items)))
 				rows := make([]result, size.items)
 				target := "126.0.6478.114"
 				for i := range rows {
@@ -71,15 +85,22 @@ func TestHistoryScale(t *testing.T) {
 				start := time.Now()
 				must(t, db.save(rows))
 				write := time.Since(start)
+				afterWrite := diskBytes(t, path)
 				start = time.Now()
 				must(t, db.exec(fmt.Sprintf("DELETE FROM runs WHERE id<=%d", size.runs/10)))
 				elapsed := time.Since(start)
+				afterPrune := diskBytes(t, path)
+				count, err := db.scalar("SELECT count(*) FROM results")
+				must(t, err)
+				if count != fmt.Sprint(size.runs*size.items) {
+					t.Fatalf("unexpected row count %s", count)
+				}
 				got, err := db.items()
 				must(t, err)
 				if len(got) != len(rows) {
 					t.Fatalf("got %d items", len(got))
 				}
-				t.Logf("%s retained_history=%d write=%s prune_extra_10pct=%s", name, size.runs*size.items, write, elapsed)
+				t.Logf("%s retained=%s write=%s prune_extra_10pct=%s bytesAfterWrite=%d bytesAfterPrune=%d", name, count, write, elapsed, afterWrite, afterPrune)
 			})
 		}
 	}

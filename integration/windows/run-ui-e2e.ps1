@@ -483,6 +483,7 @@ catalogs:
   - integration
 app_data_path: C:/ProgramData/gorilla-ui-e2e
 service_interval: 24h
+reporting_jsonl: true
 debug: true
 "@ | Set-Content -LiteralPath $configPath -NoNewline
 
@@ -500,6 +501,19 @@ debug: true
     Wait-ServiceState -Expected "Running"
 
     Invoke-TestPhase -Phase "healthy"
+    # Inspect the real LocalSystem writer while the service is idle.
+    $reportDir = Join-Path $appDataPath 'reporting'
+    if (-not (Test-Path -LiteralPath (Join-Path $reportDir 'history.db') -PathType Leaf)) {
+        throw "Missing service history database"
+    }
+    $events = Get-Content -LiteralPath (Join-Path $reportDir 'events.jsonl') | ConvertFrom-Json
+    $removal = $events | Where-Object {
+        $_.event -eq 'item' -and $_.source -eq 'service' -and $_.scope -eq 'targeted' -and
+        $_.item_name -eq 'Ps1V1' -and $_.action -eq 'uninstall' -and $_.installer_started -eq 1
+    } | Select-Object -Last 1
+    if (!$removal -or !$removal.operation_id -or !$removal.seq) {
+        throw "Missing correlated removal in service reporting"
+    }
     Assert-OneTimeRemovalSurvivesScheduledRun
 
     # The unavailable-service workflow deliberately terminates the real service process.

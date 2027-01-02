@@ -47,7 +47,7 @@ SELECT r.seq, r.source, r.scope, i.*,
         SELECT checked_at FROM (
             SELECT p.seq, j.checked_at,
                    p.seq + row_number() OVER (ORDER BY p.seq DESC) AS streak
-            FROM runs p LEFT JOIN results j
+            FROM runs p LEFT JOIN results j INDEXED BY item_history
               ON j.run_id=p.run_id AND j.item_name=i.item_name AND j.action=i.action
             WHERE p.seq<=r.seq AND p.state='complete' AND (
                 (p.scope='full' AND p.source=r.source AND j.action_needed=1

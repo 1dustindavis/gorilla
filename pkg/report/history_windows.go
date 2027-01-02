@@ -20,7 +20,7 @@ const prune = `DELETE FROM runs WHERE seq NOT IN (
  SELECT seq FROM runs ORDER BY seq DESC LIMIT
  (CASE WHEN (SELECT page_count FROM pragma_page_count) -
             (SELECT freelist_count FROM pragma_freelist_count) > 7000
-       THEN 50 ELSE 100 END)
+       THEN 49 ELSE 99 END)
 )`
 
 func (h *history) persist(start bool) (err error) {
@@ -71,7 +71,7 @@ func (h *history) persist(start bool) (err error) {
 		}
 	}
 	if start {
-		if err = db.exec("UPDATE runs SET state='interrupted',run_error_code='unfinished' WHERE state='started'"); err != nil {
+		if err = db.exec(prune + "; UPDATE runs SET state='interrupted',run_error_code='unfinished' WHERE state='started'"); err != nil {
 			return err
 		}
 		if err = db.write(`INSERT INTO runs(run_id,source,scope,client_version,operation_id,requested_item,requested_action,started_at,state)
@@ -82,7 +82,7 @@ func (h *history) persist(start bool) (err error) {
 		if e != nil {
 			return e
 		}
-		if err = db.exec(prune + "; COMMIT"); err != nil {
+		if err = db.exec("COMMIT"); err != nil {
 			return err
 		}
 		h.Seq = int64(seq)
@@ -110,6 +110,7 @@ func optional[T comparable](v T) any {
 	}
 	return v
 }
+
 func value[T any](v *T) any {
 	if v == nil {
 		return nil

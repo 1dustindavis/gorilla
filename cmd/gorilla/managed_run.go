@@ -230,9 +230,14 @@ func executeManagedItemRun(cfg config.Configuration, requestedItem, requestedAct
 	runReport := report.Start(cfg.Manifest, []string{}, cfg.CheckOnly)
 	if !cfg.CheckOnly {
 		defer saveManagedReport(runReport, cfg.AppDataPath)
-		runReport.BeginHistory(cfg, cfg.ServiceMode, requestedItem, requestedAction)
-		defer runReport.FinishHistory()
 	}
+	runReport.BeginHistory(cfg, cfg.ServiceMode, requestedItem, requestedAction)
+	result, err := processManagedItemRun(cfg, requestedItem, requestedAction, runReport)
+	runReport.FinishHistory()
+	return result, err
+}
+
+func processManagedItemRun(cfg config.Configuration, requestedItem, requestedAction string, runReport *report.Report) (managedrun.ItemRunResult, error) {
 	ctx, err := prepareManagedExecution(cfg, runReport)
 	if err != nil {
 		runReport.RunErrorCode = "repository_preparation_failed"

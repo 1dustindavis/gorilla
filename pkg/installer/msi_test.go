@@ -141,7 +141,7 @@ func TestMSIRestartHandling(t *testing.T) {
 			if tc.failure != "" {
 				want = OutcomeFailed
 			}
-			if got.Outcome != want || got.Restart != tc.restart || got.ErrorCode != tc.failure || post != tc.post || marked != (tc.restart != "") {
+			if !got.Evidence.Started || got.Outcome != want || got.Restart != tc.restart || got.ErrorCode != tc.failure || post != tc.post || marked != (tc.restart != "") {
 				t.Fatalf("result=%+v post=%v marked=%v", got, post, marked)
 			}
 		})

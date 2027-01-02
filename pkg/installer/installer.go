@@ -633,7 +633,7 @@ func (r Result) actionError(err error) Result {
 // Only the final command returns its exit error directly. Preparation errors
 // (including a failed Chocolatey search) and failures to start are not launches.
 func actionStarted(err error) bool {
-	_, exited := err.(*exec.ExitError)
+	_, exited := err.(interface{ ExitCode() int })
 	return err == nil || exited
 }
 

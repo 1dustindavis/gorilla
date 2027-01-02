@@ -52,8 +52,8 @@ func open(path string, create bool) (database, error) {
 	}
 	flags := uintptr(2) // READWRITE
 	if create {
-		flags |= 4
-	} // CREATE only when starting a run
+		flags |= 4 // CREATE only when starting a run
+	}
 	var db database
 	rc, _, _ := openDB.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&db)), flags, 0)
 	if rc != 0 {

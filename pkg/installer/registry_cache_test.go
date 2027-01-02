@@ -20,7 +20,7 @@ func TestInstallResultInvalidatesRegistryCacheAfterMutationAttempt(t *testing.T)
 		status.RegistryItems = previousItems
 	})
 
-	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
+	statusCheckStatus = fixedDecision(true)
 	item := catalog.Item{
 		DisplayName: "Example",
 		Installer:   catalog.InstallerItem{Location: "example.msi"},
@@ -79,7 +79,7 @@ func TestInstallResultKeepsRegistryCacheInCheckOnlyMode(t *testing.T) {
 		statusCheckStatus = previousStatus
 		status.RegistryItems = previousItems
 	})
-	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
+	statusCheckStatus = fixedDecision(true)
 	status.RegistryItems = map[string]status.RegistryApplication{
 		"example": {Name: "Example", Version: "1.0"},
 	}

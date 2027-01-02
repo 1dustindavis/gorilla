@@ -82,6 +82,7 @@ func (sr *serviceRunner) executeManagedItemOperationWithOwnership(ctx context.Co
 	if sr.managedItemRun != nil {
 		// The targeted runner checks eligibility against its own prepared policy.
 		// Reconciling from a separate fetch here could erase a valid selection.
+		runCfg.OperationID = resp.OperationID
 		result, err := sr.managedItemRun(runCfg, itemName, action)
 		if err != nil {
 			if errors.Is(err, managedrun.ErrDependencyRestart) {

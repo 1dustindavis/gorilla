@@ -101,6 +101,8 @@ type Configuration struct {
 	TLSClientCert  string   `yaml:"tls_client_cert,omitempty"`
 	TLSClientKey   string   `yaml:"tls_client_key,omitempty"`
 	TLSServerCert  string   `yaml:"tls_server_cert,omitempty"`
+	ReportingJSONL bool     `yaml:"reporting_jsonl,omitempty"`
+	OperationID    string   `yaml:"-" json:"-"`
 	RunSummary     bool     `yaml:"-" json:"-"`
 	CachePath      string
 	ServiceMode    bool `yaml:"service_mode,omitempty"`

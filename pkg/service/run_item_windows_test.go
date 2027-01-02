@@ -230,10 +230,13 @@ func TestExecuteManagedItemRemoveUsesTransientExecutionContextButPersistentVerif
 		context.Background(),
 		actionRemoveItem,
 		"Example",
-		CommandResponse{RunConfig: &runCfg, CleanupPath: cleanupPath},
+		CommandResponse{OperationID: "transient-remove", RunConfig: &runCfg, CleanupPath: cleanupPath},
 	)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if executionCfg.OperationID != "transient-remove" || cfg.OperationID != "" {
+		t.Fatal("lost or leaked operation ID")
 	}
 	if len(executionCfg.LocalManifests) == 0 || executionCfg.LocalManifests[len(executionCfg.LocalManifests)-1] != transientManifest {
 		t.Fatalf("targeted remove did not receive transient execution config: %+v", executionCfg.LocalManifests)

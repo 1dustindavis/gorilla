@@ -95,7 +95,7 @@ func TestMSIRestartHandling(t *testing.T) {
 		installItemFunc, uninstallItemFunc = oldInstall, oldRemove
 	})
 	installItemFunc, uninstallItemFunc = installItemResult, uninstallItemResult
-	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
+	statusCheckStatus = fixedDecision(true)
 	for _, tc := range []struct {
 		name, action string
 		exit         error

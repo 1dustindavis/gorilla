@@ -30,7 +30,7 @@ func TestBlockingAppsDeferOnlyNeededActions(t *testing.T) {
 	}
 	t.Cleanup(gorillalog.Close)
 	needed := true
-	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return needed, nil }
+	statusCheckStatus = fixedDecision(needed)
 	calls := 0
 	installItemFunc = func(catalog.Item, string, string) (string, error) {
 		calls++
@@ -53,7 +53,7 @@ func TestBlockingAppsDeferOnlyNeededActions(t *testing.T) {
 	for _, action := range []string{"install", "update", "uninstall"} {
 		for _, checkOnly := range []bool{false, true} {
 			got := InstallResult(item, action, "", dir, checkOnly)
-			if got.Outcome != OutcomeSkipped || got.ErrorCode != CodeBlockingAppRunning || !strings.Contains(got.Message, running) {
+			if got.Outcome != OutcomeSkipped || got.Evidence.Blocker != running || got.Evidence.Started || got.ErrorCode != CodeBlockingAppRunning || !strings.Contains(got.Message, running) {
 				t.Fatalf("%s (checkOnly=%t): %+v", action, checkOnly, got)
 			}
 		}
@@ -63,10 +63,12 @@ func TestBlockingAppsDeferOnlyNeededActions(t *testing.T) {
 		t.Fatalf("expected an informational skip: %s, %v", data, err)
 	}
 	needed = false
+	statusCheckStatus = fixedDecision(false)
 	if got := InstallResult(item, "install", "", dir, false); got.Outcome != OutcomeAlreadyCurrent {
 		t.Fatalf("already current item: %+v", got)
 	}
 	needed, running, checkErr = true, "", errors.New("snapshot failed")
+	statusCheckStatus = fixedDecision(true)
 	if got := InstallResult(item, "install", "", dir, false); got.Outcome != OutcomeFailed || got.ErrorCode != "blocking_app_check_failed" {
 		t.Fatalf("snapshot failure: %+v", got)
 	}
@@ -75,7 +77,7 @@ func TestBlockingAppsDeferOnlyNeededActions(t *testing.T) {
 	}
 	checkErr = nil
 	item.PreScript, item.PostScript = "", ""
-	if got := InstallResult(item, "install", "", dir, false); got.Outcome != OutcomeSucceeded || calls != 1 {
+	if got := InstallResult(item, "install", "", dir, false); got.Outcome != OutcomeSucceeded || !got.Evidence.Started || calls != 1 {
 		t.Fatalf("next run after blocker closed: %+v, calls=%d", got, calls)
 	}
 }
@@ -102,7 +104,7 @@ func TestBlockingAppStartsDuringDownload(t *testing.T) {
 		installItemFunc, uninstallItemFunc = oldInstall, oldUninstall
 	})
 	installItemFunc, uninstallItemFunc = installItemResult, uninstallItemResult
-	statusCheckStatus = func(catalog.Item, string, string, string) (bool, error) { return true, nil }
+	statusCheckStatus = fixedDecision(true)
 	for _, tc := range []struct {
 		action string
 		extra  bool
@@ -142,7 +144,7 @@ func TestBlockingAppStartsDuringDownload(t *testing.T) {
 			}))
 			defer server.Close()
 			run := func() Result { return InstallResult(item, tc.action, server.URL+"/", cache, false) }
-			if got := run(); got.Outcome != OutcomeSkipped || got.ErrorCode != CodeBlockingAppRunning || !strings.Contains(got.Message, "editor.exe") || launches != 0 {
+			if got := run(); got.Outcome != OutcomeSkipped || got.Evidence.Blocker != "editor.exe" || got.Evidence.Started || got.ErrorCode != CodeBlockingAppRunning || !strings.Contains(got.Message, "editor.exe") || launches != 0 {
 				t.Fatalf("late blocker: %+v, launches=%d", got, launches)
 			}
 			running.Store(false)

@@ -23,6 +23,7 @@ By default, logs are written to `%ProgramData%\gorilla\gorilla.log` and the run 
 ## Reference
 
 - [Client configuration](client-configuration.md)
+- [Reporting and osquery](reporting.md)
 - [Windows service](windows-service.md)
 - [Catalogs](catalogs.md)
 - [Manifests](manifests.md)
